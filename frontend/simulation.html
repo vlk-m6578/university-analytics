@@ -35,6 +35,25 @@
       left: 24px;
       transform: none;
     }
+
+    .sim-table th,
+    .sim-table td {
+      padding: 10px 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .sim-table td.wrap {
+      white-space: normal;
+      font-family: inherit;
+      font-size: 12px;
+      color: var(--ink-muted);
+      min-width: 160px;
+    }
+
+    .sim-table-wrap {
+      overflow-x: auto;
+    }
   </style>
 </head>
 
@@ -126,6 +145,52 @@
           <p id="histCaption" style="font-size: 13px; color: var(--ink-muted); margin-bottom: 8px;"></p>
           <div id="pValueHistogram"
             style="height: 350px; display: flex; align-items: flex-end; gap: 4px; padding-top: 20px;"></div>
+        </div>
+
+      </div>
+
+      <div id="extendedStatus" style="font-size: 13px; color: var(--ink-muted); margin-bottom: 28px; display: none;"></div>
+
+      <div id="extendedResults" style="display: none;">
+
+        <div class="stats-row">
+          <div class="stats-block">
+            <h3><span class="term"
+                data-tooltip="Разница средних Бюджетники − Платники, пересобранная бутстрэпом, и p-value критерия Тьюки на исходных данных">Бутстрэп для Tukey</span></h3>
+            <div id="bootTukeyBlock" style="margin-top: 16px;"></div>
+          </div>
+
+          <div class="stats-block">
+            <h3><span class="term"
+                data-tooltip="Логистическая регрессия P(бюджет | балл) по Бюджетникам и Платникам. Показан балл, при котором вероятность равна 50%, и его бутстрэп-интервал">Пороговый балл</span></h3>
+            <div id="thresholdBlock" style="margin-top: 16px;"></div>
+          </div>
+        </div>
+
+        <div class="stats-block">
+          <h3><span class="term"
+              data-tooltip="Из всех респондентов случайно берутся подвыборки заданного размера, для каждой считается p-value Тьюки для пары Бюджетники и Платники">Субсэмплинг</span></h3>
+          <div id="subsamplingBlock" style="margin-top: 16px;"></div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stats-block">
+            <h3><span class="term"
+                data-tooltip="Данные генерируются по параметрам реальных групп (нормальное распределение). Мощность — доля запусков, в которых Тьюки находит различие Бюджетники и Платники">Мощность</span></h3>
+            <div id="powerBlock" style="margin-top: 16px;"></div>
+          </div>
+
+          <div class="stats-block">
+            <h3><span class="term"
+                data-tooltip="К исходным баллам добавляется нормальный шум (доля от σ всех баллов). Показана доля запусков, в которых пара Бюджетники и Платники остаётся значимой по Тьюки">Шум</span></h3>
+            <div id="sensitivityBlock" style="margin-top: 16px;"></div>
+          </div>
+        </div>
+
+        <div class="stats-block">
+          <h3><span class="term"
+              data-tooltip="Одни и те же данные проходят через ANOVA, Tukey, Games-Howell и Dunnett">Сравнение методов</span></h3>
+          <div id="methodsBlock" style="margin-top: 16px;"></div>
         </div>
 
       </div>
