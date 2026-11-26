@@ -7,11 +7,11 @@ import (
 )
 
 type AnovaResult struct {
-	GroupName   string               `json:"group_name"`
-	FValue      float64              `json:"f_value"`
-	PValue      float64              `json:"p_value"`
-	Significant bool                 `json:"significant"`
-	Groups      []models.AnovaGroup  `json:"groups"`
+	GroupName   string              `json:"group_name"`
+	FValue      float64             `json:"f_value"`
+	PValue      float64             `json:"p_value"`
+	Significant bool                `json:"significant"`
+	Groups      []models.AnovaGroup `json:"groups"`
 }
 
 func ParseScore(s string) int {
@@ -113,7 +113,7 @@ func AnovaOnBudgetImportance(responses []map[string]string) *AnovaResult {
 func AnovaOnDistanceImportance(responses []map[string]string) *AnovaResult {
 	groups := map[string][]float64{
 		"Близость важна (8-10)":   {},
-		"Средне (4-7)":           {},
+		"Средне (4-7)":            {},
 		"Близость не важна (1-3)": {},
 	}
 
@@ -165,7 +165,7 @@ func AnovaOnDistanceImportance(responses []map[string]string) *AnovaResult {
 func AnovaOnDormitoryImportance(responses []map[string]string) *AnovaResult {
 	groups := map[string][]float64{
 		"Общежитие важно (8-10)":   {},
-		"Средне (4-7)":            {},
+		"Средне (4-7)":             {},
 		"Общежитие не важно (1-3)": {},
 	}
 

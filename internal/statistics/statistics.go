@@ -1,14 +1,14 @@
 package statistics
 
 type FullStatistics struct {
-	Ranking             interface{} `json:"ranking"`
+	Ranking             interface{}  `json:"ranking"`
 	AnovaBudget         *AnovaResult `json:"anova_budget"`
 	AnovaDistance       *AnovaResult `json:"anova_distance"`
 	AnovaDormitory      *AnovaResult `json:"anova_dormitory"`
-	KruskalWallis       interface{} `json:"kruskal_wallis"`
-	Spearman            interface{} `json:"spearman"`
-	Tukey               interface{} `json:"tukey"`
-	ConfidenceIntervals interface{} `json:"confidence_intervals"`
+	KruskalWallis       interface{}  `json:"kruskal_wallis"`
+	Spearman            interface{}  `json:"spearman"`
+	Tukey               interface{}  `json:"tukey"`
+	ConfidenceIntervals interface{}  `json:"confidence_intervals"`
 }
 
 func CalculateAll(responses []map[string]string) *FullStatistics {

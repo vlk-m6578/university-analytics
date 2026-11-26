@@ -5,17 +5,17 @@ import (
 )
 
 type TukeyPair struct {
-	Group1       string  `json:"group1"`
-	Group2       string  `json:"group2"`
-	MeanDiff     float64 `json:"mean_diff"`
-	Significant  bool    `json:"significant"`
-	PValue       float64 `json:"p_value"`
+	Group1      string  `json:"group1"`
+	Group2      string  `json:"group2"`
+	MeanDiff    float64 `json:"mean_diff"`
+	Significant bool    `json:"significant"`
+	PValue      float64 `json:"p_value"`
 }
 
 type TukeyResult struct {
-	Groups     []string     `json:"groups"`     
-	GroupMeans map[string]float64 `json:"group_means"` 
-	Pairs      []TukeyPair  `json:"pairs"`      
+	Groups     []string           `json:"groups"`
+	GroupMeans map[string]float64 `json:"group_means"`
+	Pairs      []TukeyPair        `json:"pairs"`
 }
 
 // попарные сравнения между направлениями
