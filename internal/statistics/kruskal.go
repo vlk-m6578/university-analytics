@@ -7,11 +7,11 @@ import (
 )
 
 type KruskalWallisResult struct {
-	GroupName   string                `json:"group_name"`
-	HValue      float64               `json:"h_value"`
-	PValue      float64               `json:"p_value"`
-	Significant bool                  `json:"significant"`
-	Groups      []models.AnovaGroup   `json:"groups"`
+	GroupName   string              `json:"group_name"`
+	HValue      float64             `json:"h_value"`
+	PValue      float64             `json:"p_value"`
+	Significant bool                `json:"significant"`
+	Groups      []models.AnovaGroup `json:"groups"`
 }
 
 // KruskalWallisByDirection проверяет связь между баллами и IT-направлением
