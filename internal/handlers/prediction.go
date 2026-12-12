@@ -114,3 +114,22 @@ func (h *Handler) GetEnrollmentForecast(w http.ResponseWriter, r *http.Request) 
 		"skipped_specialty_ids": skipped,
 	})
 }
+
+// GetBacktest проверяет модель прогноза на прошлых годах: прогноз по данным до года Y
+// сравнивается с фактическим проходным Y.
+func (h *Handler) GetBacktest(w http.ResponseWriter, r *http.Request) {
+	specs, err := h.Repo.GetPredictionInput(time.Now().Year())
+	if err != nil {
+		log.Printf("Error reading prediction input: %v", err)
+		http.Error(w, "Failed to get data", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	res := prediction.Backtest(specs)
+	if res == nil {
+		json.NewEncoder(w).Encode(map[string]string{"message": "not enough history"})
+		return
+	}
+	json.NewEncoder(w).Encode(res)
+}
