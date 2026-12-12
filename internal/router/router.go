@@ -15,6 +15,7 @@ func NewRouter(h *handlers.Handler) *mux.Router {
 	r.HandleFunc("/api/recommend", h.RecommendHandler).Methods("POST")
 	r.HandleFunc("/api/simulation", h.GetSimulation).Methods("GET")
 	r.HandleFunc("/api/simulation/extended", h.GetSimulationExtended).Methods("GET")
+	r.HandleFunc("/api/prediction/pass-score", h.GetPassScorePrediction).Methods("GET")
 	r.HandleFunc("/api/responses", h.GetResponses).Methods("GET")
 
 	r.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {

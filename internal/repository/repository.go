@@ -10,6 +10,7 @@ import (
 
 	_ "github.com/lib/pq"
 	"github.com/km/university-analytics/internal/models"
+	"github.com/km/university-analytics/internal/prediction"
 	"github.com/km/university-analytics/pkg/config"
 )
 
@@ -158,3 +159,82 @@ func (r *Repository) SaveCity(name string, lat, lon float64) error {
     return err
 }
 
+
+// GetPredictionInput собирает историю проходных и РТ (за год year) по специальностям
+// БГУИР, БНТУ и БГУ для модели прогноза.
+func (r *Repository) GetPredictionInput(year int) ([]prediction.Specialty, error) {
+	rows, err := r.db.Query(`
+        SELECT s.id, u.name, s.name
+        FROM specialties s
+        JOIN universities u ON s.university_id = u.id
+        WHERE u.name ILIKE '%БГУИР%' OR u.name ILIKE '%БНТУ%' OR u.name ILIKE '%БГУ%'
+           OR u.name ILIKE '%радиоэлектроник%' OR u.name ILIKE '%национальный технический%'
+           OR u.name ILIKE '%государственный университет%'
+        ORDER BY s.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	byID := map[int]*prediction.Specialty{}
+	var order []int
+	for rows.Next() {
+		var s prediction.Specialty
+		if err := rows.Scan(&s.ID, &s.University, &s.Name); err != nil {
+			return nil, err
+		}
+		byID[s.ID] = &s
+		order = append(order, s.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	hist, err := r.db.Query(`SELECT specialty_id, year, pass_score FROM admission_history WHERE year >= $1`, prediction.FirstYear)
+	if err != nil {
+		return nil, err
+	}
+	defer hist.Close()
+	for hist.Next() {
+		var id int
+		var y prediction.YearScore
+		if err := hist.Scan(&id, &y.Year, &y.Score); err != nil {
+			return nil, err
+		}
+		if s, ok := byID[id]; ok {
+			s.History = append(s.History, y)
+		}
+	}
+	if err := hist.Err(); err != nil {
+		return nil, err
+	}
+
+	rt, err := r.db.Query(`SELECT specialty_id, rt_number, avg_score FROM rt_results WHERE year = $1`, year)
+	if err != nil {
+		return nil, err
+	}
+	defer rt.Close()
+	for rt.Next() {
+		var id, n int
+		var v float64
+		if err := rt.Scan(&id, &n, &v); err != nil {
+			return nil, err
+		}
+		if s, ok := byID[id]; ok {
+			if n == 1 {
+				s.RT1 = &v
+			} else {
+				s.RT2 = &v
+			}
+		}
+	}
+	if err := rt.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]prediction.Specialty, 0, len(order))
+	for _, id := range order {
+		out = append(out, *byID[id])
+	}
+	return out, nil
+}
