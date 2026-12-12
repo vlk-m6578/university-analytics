@@ -44,6 +44,7 @@ type Prediction struct {
 	Trend      float64 `json:"trend_per_year"` // баллов в год
 	Years      int     `json:"years_used"`     // сколько лет истории использовано
 	UsedRT     bool    `json:"used_rt"`        // учтено ли РТ
+	Sigma      float64 `json:"sigma"`          // разброс проходного, баллов
 }
 
 // Predict считает прогноз для одной специальности.
@@ -72,6 +73,7 @@ func Predict(s Specialty, rtWeight float64) (Prediction, bool) {
 		p.UsedRT = true
 	}
 
+	p.Sigma = round1(sigma(hist))
 	p.Baseline = round1(p.Baseline)
 	p.RTAverage = round1(p.RTAverage)
 	p.Predicted = round1(p.Predicted)
@@ -148,3 +150,30 @@ func expectedShift(h []YearScore) float64 {
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+const (
+	minSigma     = 5.0 // проходной редко «стоит на месте», даже если история ровная
+	defaultSigma = 8.0 // когда истории мало (меньше 3 лет)
+)
+
+// sigma — стандартное отклонение годовых изменений проходного: насколько балл
+// «гуляет» от года к году. Это неопределённость прогноза на следующий год.
+func sigma(h []YearScore) float64 {
+	if len(h) < 3 {
+		return defaultSigma
+	}
+	d := make([]float64, 0, len(h)-1)
+	for i := 1; i < len(h); i++ {
+		d = append(d, h[i].Score-h[i-1].Score)
+	}
+	var m float64
+	for _, v := range d {
+		m += v
+	}
+	m /= float64(len(d))
+	var ss float64
+	for _, v := range d {
+		ss += (v - m) * (v - m)
+	}
+	return math.Max(minSigma, math.Sqrt(ss/float64(len(d)-1)))
+}
