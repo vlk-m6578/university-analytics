@@ -7,79 +7,41 @@ import (
 )
 
 type KruskalWallisResult struct {
-	GroupName   string                `json:"group_name"`
-	HValue      float64               `json:"h_value"`
-	PValue      float64               `json:"p_value"`
-	Significant bool                  `json:"significant"`
-	Groups      []models.AnovaGroup   `json:"groups"`
+	Availability
+	GroupName   string              `json:"group_name"`
+	HValue      float64             `json:"h_value"`
+	PValue      float64             `json:"p_value"`
+	Significant bool                `json:"significant"`
+	Groups      []models.AnovaGroup `json:"groups"`
 }
 
 // KruskalWallisByDirection проверяет связь между баллами и IT-направлением
 func KruskalWallisByDirection(responses []map[string]string) *KruskalWallisResult {
-	groups := map[string][]float64{
-		"DataScience": {},
-		"Backend":     {},
-		"DevOps":      {},
-		"Frontend":    {},
-		"Mobile":      {},
-		"Embedded":    {},
+	names, groups := directionGroups(responses)
+	r := &KruskalWallisResult{GroupName: "Связь суммы баллов ЦТ/ЦЭ и выбранного IT-направления", PValue: 1, Groups: describeGroups(names, groups)}
+	if len(groups) < 2 {
+		r.Reason = notEnoughGroups
+		return r
 	}
-
-	for _, resp := range responses {
-		direction := resp["Какое IT-направление вас интересует?"]
-		avgScore := float64(ParseAvgScore(resp["Введите сумму баллов ЦТ и ЦЭ (0-300):"]))
-
-		if avgScore == 0 {
-			continue
-		}
-
-		if _, ok := groups[direction]; ok {
-			groups[direction] = append(groups[direction], avgScore)
-		}
+	if StdDev(flatten(groups)) == 0 {
+		r.Reason = noVariation
+		return r
 	}
-
-	var groupNames []string
-	var groupData [][]float64
-	for name, data := range groups {
-		if len(data) > 0 {
-			groupNames = append(groupNames, name)
-			groupData = append(groupData, data)
-		}
-	}
-
-	if len(groupData) < 2 {
-		return &KruskalWallisResult{
-			GroupName:   "Связь баллов и IT-направления",
-			HValue:      0,
-			PValue:      1,
-			Significant: false,
-			Groups:      []models.AnovaGroup{},
-		}
-	}
-
-	hValue, pValue := KruskalWallis(groupData...)
-
-	var kruskalGroups []models.AnovaGroup
-	for i, data := range groupData {
-		kruskalGroups = append(kruskalGroups, models.AnovaGroup{
-			Name:   groupNames[i],
-			Mean:   Mean(data),
-			StdDev: StdDev(data),
-			Count:  len(data),
-		})
-	}
-
-	return &KruskalWallisResult{
-		GroupName:   "Связь суммы баллов ЦТ/ЦЭ и выбранного IT-направления",
-		HValue:      hValue,
-		PValue:      pValue,
-		Significant: pValue < 0.05,
-		Groups:      kruskalGroups,
-	}
+	r.Available = true
+	r.HValue, r.PValue = KruskalWallis(groups...)
+	r.Significant = r.PValue < alpha
+	return r
 }
 
 // KruskalWallis выполняет тест Краскела-Уоллиса
 func KruskalWallis(groups ...[]float64) (hValue, pValue float64) {
+	var nonEmpty [][]float64
+	for _, g := range groups {
+		if len(g) > 0 {
+			nonEmpty = append(nonEmpty, g)
+		}
+	}
+	groups = nonEmpty
 	if len(groups) < 2 {
 		return 0, 1
 	}
@@ -145,25 +107,13 @@ func KruskalWallis(groups ...[]float64) (hValue, pValue float64) {
 		i = j
 	}
 	correction := 1 - t/(totalN*totalN*totalN-totalN)
-	if correction > 0 {
-		h = h / correction
+	if correction <= 0 {
+		return 0, 1
 	}
-
-	df := len(groups) - 1
-	pValue = chiSquareCDF(h, float64(df))
-
-	return h, pValue
-}
-
-func chiSquareCDF(chi2, df float64) float64 {
-	if chi2 > 7.81 && df == 3 {
-		return 0.05
+	h = h / correction
+	if h <= 0 {
+		return 0, 1
 	}
-	if chi2 > 5.99 && df == 2 {
-		return 0.05
-	}
-	if chi2 > 3.84 && df == 1 {
-		return 0.05
-	}
-	return 0.1
+	// The reference distribution has k-1 degrees of freedom after tie correction.
+	return h, gammaQ(float64(len(groups)-1)/2, h/2)
 }

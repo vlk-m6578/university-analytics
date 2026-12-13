@@ -14,6 +14,9 @@ type University struct {
     HasDormitory  bool    `json:"has_dormitory" db:"has_dormitory"` 
 }
 type Specialty struct {
+    InCatalog       bool       `json:"in_catalog"`
+    LatestYear      *int       `json:"latest_year"`
+    LatestBudget    *float64   `json:"latest_budget"`
     ID              int        `json:"id" db:"id"`
     UniversityID    int        `json:"university_id" db:"university_id"`
     University      University `json:"university"`

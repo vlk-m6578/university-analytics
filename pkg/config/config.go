@@ -6,26 +6,29 @@ import (
 )
 
 type Config struct {
-	Port int
-	DBHost     string
-	DBPort     int
-	DBUser     string
-	DBPassword string
-	DBName     string
+	Port          int
+	Demo          bool
+	WebhookSecret string
+	DBHost        string
+	DBPort        int
+	DBUser        string
+	DBPassword    string
+	DBName        string
 
-	GoogleAPIKey      string
+	GoogleAPIKey        string
 	GoogleSpreadsheetID string
 	DeepSeekAPIKey      string
 }
 
 func Load() *Config {
 	return &Config{
-		Port: getEnvInt("PORT", 8080),
-		DBHost:     getEnv("DB_HOST", "localhost"),
-		DBPort:     getEnvInt("DB_PORT", 5432),
-		DBUser:     getEnv("DB_USER", "postgres"),
-		DBPassword: getEnv("DB_PASSWORD", "mysecretpassword"),
-		DBName:     getEnv("DB_NAME", "university_db"),
+		WebhookSecret: os.Getenv("WEBHOOK_SECRET"),
+		Port:          getEnvInt("PORT", 8080),
+		DBHost:        getEnv("DB_HOST", "localhost"),
+		DBPort:        getEnvInt("DB_PORT", 5432),
+		DBUser:        getEnv("DB_USER", "postgres"),
+		DBPassword:    os.Getenv("DB_PASSWORD"),
+		DBName:        getEnv("DB_NAME", "university_db"),
 
 		GoogleAPIKey:        getEnv("GOOGLE_API_KEY", ""),
 		GoogleSpreadsheetID: getEnv("GOOGLE_SPREADSHEET_ID", ""),

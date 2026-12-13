@@ -17,8 +17,8 @@ const UNIVERSITY_IMAGES = {
 
   "МГУ им. Кулешова": ["./static/img/msu/msu1.jpg", "./static/img/msu/msu2.jpg", "./static/img/msu/msu3.jpg"],
   "БРУ": ["./static/img/bru/bru1.jpg", "./static/img/bru/bru2.jpg", "./static/img/bru/bru3.jpg"],
-  "БрГУ им. Пушкина": ["./static/img/bsu/bsu1.jpg", "./static/img/bsu/bsu2.jpg", "./static/img/bsu/bsu3.jpg"],
-  "БрГТУ": ["./static/img/brsu/brsu1.webp", "./static/img/brsu/brsu2.jpg", "./static/img/brsu/brsu3.jpg"],
+  "БрГУ им. Пушкина": ["./static/img/brsu/brsu1.webp", "./static/img/brsu/brsu2.jpg", "./static/img/brsu/brsu3.jpg"],
+  "БрГТУ": ["./static/img/bstu/bstu1.jpg", "./static/img/bstu/bstu2.jpg", "./static/img/bstu/bstu3.jpg"],
   "ПГУ": ["./static/img/psu/psu1.webp", "./static/img/psu/psu2.jpg", "./static/img/psu/psu3.webp"],
   "default": ["./static/img/university-placeholder.jpg"]
 };
@@ -32,11 +32,10 @@ const UNIVERSITY_LINKS = {
   "БГПУ": "https://bspu.by/",
   "МИТСО": "https://mitso.by/ru/",
   "ИСЗ": "https://www.isz.minsk.by/",
-  "Минский инновационный университет": "https://www.grsu.by/icpc/item/415-minskij-innovatsionnyj-universitet.html?srsltid=AfmBOopXx-4V-yxBubkVRt78rWNaEQTZ40PQCxG53y_V7iC8ydZX6m5E",
   "ГГУ им. Скорины": "https://gsu.by/",
   "БелГУТ": "https://bsut.by/",
   "ГГТУ им. Сухого": "https://www.gstu.by/",
-  "ГрГУ им. Купалы": "https://www.grsu.by/?srsltid=AfmBOor7NjfrRLYkbrdIPzpPmQund61dCYljnHoq_onYodhkRiPhH4iY",
+  "ГрГУ им. Купалы": "https://www.grsu.by/",
   "ВГУ им. Машерова": "https://vsu.by/",
   "ВГТУ": "https://vstu.by/ru",
   "МГУ им. Кулешова": "https://msu.by/",

@@ -1,375 +1,289 @@
-const USE_RECOMMENDATIONS_MOCK = false;
+const { escape: esc, number: fmt } = UI;
+const byId = id => document.getElementById(id);
+const profile = byId('profileForm');
+const fields = profile.elements;
+const checkboxes = [...profile.querySelectorAll('input[type="checkbox"]')];
+const examples = new Map();
+const formats = { fulltime: 'дневная', parttime: 'заочная', distance: 'дистанционная' };
+const funding = { budget: 'Бюджет', paid: 'Платное обучение', benefit: 'Возможна льгота по медали' };
+let activeRequest;
+let report;
+let config;
 
-let allResponses = [];
-let currentRecommendations = [];
-
-async function loadResponses() {
-  const data = await API.fetchResponses();
-  if (data && Array.isArray(data)) {
-    allResponses = data;
-    renderUserList(allResponses);
-  } else {
-    console.warn('Нет данных от /api/responses');
-  }
+function invalidateResults() {
+  activeRequest?.abort();
+  activeRequest = null;
+  report = null;
+  byId('resultsSection').hidden = true;
+  byId('recommendationsGrid').replaceChildren();
+  byId('userInfo').textContent = '';
+  byId('warnings').textContent = '';
+  byId('pickStatus').textContent = '';
+  byId('exportStatus').textContent = '';
 }
 
-function renderUserList(responses) {
-  const container = document.getElementById('userList');
-  if (!container) return;
-
-  if (responses.length === 0) {
-    container.innerHTML = '<div style="color:#6B6355;">Нет пользователей в базе</div>';
-    return;
+function updateProfile() {
+  const valid = [fields.avg_score, fields.avg_grade].every(field => field.validity.valid);
+  byId('scorePreview').textContent = valid
+    ? fmt(fields.avg_score.valueAsNumber + fields.avg_grade.valueAsNumber * 10) : '—';
+  for (const range of profile.querySelectorAll('input[type="range"]')) {
+    range.nextElementSibling.textContent = range.value;
   }
-
-  container.innerHTML = responses.map((resp, idx) => `
-    <button class="user-chip" data-user-id="${idx + 1}">
-      ID: ${idx + 1} — ${resp["В каком городе Вы живёте?"] || 'город не указан'}
-    </button>
-  `).join('');
-
-  document.querySelectorAll('.user-chip').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.getElementById('userIdInput').value = btn.dataset.userId;
-      searchRecommendations();
-    });
-  });
+  const count = checkboxes.filter(input => input.checked).length;
+  byId('benefitCount').textContent = count ? '· ' + count : '';
 }
 
-function transformToRecommendRequest(rawData, userId) {
-  function getValue(key) {
-    const matchedKey = Object.keys(rawData).find(k => k.trim() === key);
-    return matchedKey ? rawData[matchedKey] : "";
-  }
+function useExample(row) {
+  const answer = label => String(row[label] ?? '').trim();
+  fields.avg_score.value = answer('Введите сумму баллов ЦТ и ЦЭ (0-300):');
+  fields.avg_grade.value = answer('Введите средний балл аттестата:').replace(',', '.');
+  fields.direction.value = answer('Какое IT-направление вас интересует?');
+  fields.city.value = answer('В каком городе Вы живёте?');
+  const format = answer('Какой формат обучения Вам подходит?');
+  fields.study_format.value = {
+    'Очный (дневной)': 'fulltime', 'Заочный': 'parttime', 'Дистанционный': 'distance'
+  }[format] || format;
+  fields.budget_importance.value = answer('Насколько для Вас важно поступление на бюджетную форму обучения?');
+  fields.dormitory_importance.value = answer('Насколько для Вас важно наличие общежития?');
+  fields.distance_importance.value = answer('Насколько для Вас важна близость ВУЗа к дому?');
+  const benefits = answer('Какие льготы или индивидуальные достижения у вас есть?').toLowerCase();
+  fields.gold_medal.checked = benefits.includes('золотая медаль');
+  fields.silver_medal.checked = benefits.includes('серебряная медаль');
+  fields.republican_olympiad.checked = benefits.includes('республиканской олимпиады');
+  fields.regional_olympiad.checked = benefits.includes('областной олимпиады');
+  fields.first_sports_rank.checked = benefits.includes('спортивные разряды');
+  fields.university_diploma.checked = benefits.includes('университетской олимпиады');
+  updateProfile();
+}
 
-  const benefitsText = getValue("Какие льготы или индивидуальные достижения у вас есть?") || "";
-  const benefits = {
-    gold_medal: benefitsText.includes("Золотая медаль"),
-    silver_medal: benefitsText.includes("Серебряная медаль"),
-    republican_olympiad: benefitsText.includes("республиканской олимпиады"),
-    regional_olympiad: benefitsText.includes("областной олимпиады"),
-    sports_rank: benefitsText.includes("Спортивные разряды"),
-    university_diploma: benefitsText.includes("Диплом универсиады")
-  };
-
-  let direction = "";
-  const job = getValue("Кем Вы работаете или стажируетесь?");
-
-  if (job.includes("Mobile")) direction = "Mobile";
-  else if (job.includes("Data")) direction = "DataScience";
-  else if (job.includes("Frontend")) direction = "Frontend";
-  else if (job.includes("Backend")) direction = "Backend";
-  else if (job.includes("DevOps")) direction = "DevOps";
-  else if (job.includes("Embedded")) direction = "Embedded";
-  else direction = "Backend";
-
+function collectProfile() {
   return {
-    age: getValue("Ваш возраст?") || "",
-    gender: getValue("Ваш пол?") || "",
-    avg_score: parseInt(getValue("Введите сумму баллов ЦТ и ЦЭ (0-300):")) || 0,
-    avg_grade: parseFloat(rawData["Введите средний балл аттестата:"]) || 0,
-    city: getValue("В каком городе Вы живёте?") || "",
-    direction: direction,
-    study_format: getValue("Какой формат обучения Вам подходит?") || "Очный (дневной)",
-    budget_needed: parseInt(getValue("Насколько для Вас важно поступление на бюджетную форму обучения?")) >= 6,
-    dormitory_needed: parseInt(getValue("Насколько для Вас важно наличие общежития?")) >= 6,
-    distance_importance: parseInt(getValue("Насколько для Вас важна близость ВУЗа к дому?")) || 5,
-    benefits: benefits
+    avg_score: fields.avg_score.valueAsNumber,
+    avg_grade: fields.avg_grade.valueAsNumber,
+    city: fields.city.value.trim(),
+    direction: fields.direction.value,
+    study_format: fields.study_format.value,
+    budget_importance: fields.budget_importance.valueAsNumber,
+    dormitory_importance: fields.dormitory_importance.valueAsNumber,
+    distance_importance: fields.distance_importance.valueAsNumber,
+    benefits: Object.fromEntries(checkboxes.map(input => [input.name, input.checked]))
   };
 }
 
-function renderRecommendations(recs) {
-  const container = document.getElementById('recommendationsGrid');
-  if (!container) return;
-
-  if (!recs || recs.length === 0) {
-    container.innerHTML = '<div class="loading" style="text-align:center; padding:60px;">Нет рекомендаций для этого пользователя</div>';
-    return;
-  }
-
-  container.innerHTML = recs.map((rec, i) => {
-    const siteUrl = UNIVERSITY_LINKS[rec.university_name] || "#";
-    return `
-      <div class="uni-card" style="animation-delay:${i * 0.1}s">
-        <div class="uni-slider">
-          <div class="uni-slides">
-            ${(UNIVERSITY_IMAGES[rec.university_name] || UNIVERSITY_IMAGES["default"]).map(img => `
-            <img src="${img}" alt="${rec.university_name}" loading="lazy">
-            `).join('')}
-          </div>
-        </div>
-        <div class="uni-percent">
-          <span class="match-value">${Math.round(rec.match_score)}</span>%
-          <div class="match-bar">
-            <div class="match-fill" style="width: ${rec.match_score}%"></div>
-          </div>
-        </div>
-        <div class="uni-meta">
-          <div class="uni-name">${rec.university_name}</div>
-        <div class="city-badge">📍${rec.university_city}</div>
-        </div>
-        <div class="uni-reason">${rec.specialty_name || rec.direction}</div>
-        <div class="uni-reason">Расстояние: ${rec.distance_km?.toFixed(1) || '?'} км</div>
-        <div class="uni-reason">Направление: ${rec.direction}</div>
-        <a href="${siteUrl}" target="_blank" rel="noopener noreferrer" class="uni-detail-btn" style="display: block; text-align: center; text-decoration: none;">
-          Подробнее →
-        </a>
-      </div>
-    `;
-  }).join('');
-
-  setTimeout(() => {
-    document.querySelectorAll('.match-fill').forEach(bar => {
-      const width = bar.style.width;
-      bar.style.width = '0%';
-      setTimeout(() => { bar.style.width = width; }, 100);
-    });
-  }, 100);
-
-  currentRecommendations = recs;
-
-  document.querySelectorAll('.uni-card').forEach(card => {
-    if (typeof initSliderForCard === 'function') {
-      initSliderForCard(card);
-    }
-  });
+function distance(rec) {
+  return Number.isFinite(rec.distance_km) ? `${fmt(rec.distance_km)} км` : 'расстояние неизвестно';
 }
 
-async function searchRecommendations() {
-  const userId = document.getElementById('userIdInput').value.trim();
-  const errorDiv = document.getElementById('errorMessage');
-  const resultsGrid = document.getElementById('recommendationsGrid');
-  const userInfoDiv = document.getElementById('userInfo');
-  const shareBtn = document.getElementById('shareResultsBtn');
+function thresholds(rec) {
+  const text = value => value > 0 ? fmt(value, 0) : 'нет данных';
+  return `Бюджет · ${text(rec.pass_score_budget)} / Платное · ${text(rec.pass_score_paid)}`;
+}
 
-  if (!userId) {
-    errorDiv.style.display = 'block';
-    errorDiv.innerText = 'Введите ID пользователя';
-    if (shareBtn) shareBtn.style.display = 'none';
-    return;
+function withHistory(rec, total) {
+  const hasForecast = rec.in_catalog && Number.isFinite(rec.latest_budget);
+  let history = '';
+  let difference = '';
+  if (Number.isFinite(rec.latest_budget)) {
+    history = `Проходной на бюджет в ${rec.latest_year} году — ${fmt(rec.latest_budget, 0)}.`;
+    if (rec.pass_score_budget > 0 && rec.latest_budget !== rec.pass_score_budget) {
+      difference = 'Проходной отличается от справочного порога, по которому выполнен подбор.';
+      if (total < rec.latest_budget) difference += ' Ваш балл ниже опубликованного.';
+    }
   }
+  return { ...rec, history, difference, hasForecast };
+}
 
-  errorDiv.style.display = 'none';
-  resultsGrid.innerHTML = '<div class="loading">Загрузка рекомендаций...</div>';
-  if (shareBtn) shareBtn.style.display = 'none';
-
-  const userIndex = parseInt(userId) - 1;
-  const userData = allResponses[userIndex];
-
-  if (!userData) {
-    errorDiv.style.display = 'block';
-    resultsGrid.innerHTML = '<div style="color:#5a6077; text-align:center; padding:60px;">Пользователь не найден</div>';
-    if (shareBtn) shareBtn.style.display = 'none';
-    return;
-  }
-
-  userInfoDiv.style.display = 'block';
-  userInfoDiv.innerHTML = `
-    <div class="user-info-card">
-      <div class="user-info-header">
-        <strong class="user-nickname">ID: ${userId}</strong>
-        <button class="user-info-close" onclick="document.getElementById('userInfo').style.display='none'">✕</button>
-      </div>
-      <div class="user-info-details">
-        <span class="user-detail">${userData["Ваш возраст?"] || '?'} лет</span>
-        <span class="user-detail">${userData["Ваш пол?"] === "Мужской" ? '♂ Мужской' : (userData["Ваш пол?"] === "Женский" ? '♀ Женский' : '?')}</span>
-        <span class="user-detail">📍 ${userData["В каком городе Вы живёте?"] || '?'}</span>
-        <span class="user-detail">${userData["Какой формат обучения Вам подходит?"] || '?'}</span>
-        <span class="user-detail">${userData["Какой язык программирования Вам ближе?"] || '?'}</span>
-        <span class="user-detail">Баллы ЦТ/ЦЭ: ${userData["Введите сумму баллов ЦТ и ЦЭ (0-300):"] || '?'}</span>
-        <span class="user-detail">Средний балл: ${userData["Введите средний балл аттестата:"] ? parseFloat(userData["Введите средний балл аттестата:"]).toFixed(1) : '?'}</span>
-        <span class="user-detail">Важность бюджета: ${userData["Насколько для Вас важно поступление на бюджетную форму обучения?"] || '?'}</span>
-        <span class="user-detail">Важность близости: ${userData["Насколько для Вас важна близость ВУЗа к дому?"] || '?'}</span>
-        <span class="user-detail">Важность общежития: ${userData["Насколько для Вас важно наличие общежития?"] || '?'}</span>
-        <span class="user-detail">Льготы: ${userData["Какие льготы или индивидуальные достижения у вас есть?"] || '?'}</span>
-      </div>
+function card(rec, index) {
+  const id = Number(rec.specialty_id);
+  const uni = rec.university_name;
+  const images = Object.hasOwn(UNIVERSITY_IMAGES, uni) ? UNIVERSITY_IMAGES[uni] : UNIVERSITY_IMAGES.default;
+  const site = Object.hasOwn(UNIVERSITY_LINKS, uni) ? UNIVERSITY_LINKS[uni] : null;
+  const title = esc(rec.specialty_name);
+  const position = index % images.length;
+  return `<article class="uni-card">
+    <div class="campus">
+      <img src="${esc(images[position])}" alt="" loading="lazy">
+      ${images.length > 1 ? `<button data-index="${index}" aria-label="Следующее фото вуза ${esc(uni)}">${position + 1} / ${images.length} →</button>` : ''}
     </div>
-  `;
+    <div>
+      <p class="institution">${esc(uni)} · ${esc(rec.university_city)}</p>
+      <h3>${title}</h3>
+    </div>
+    <div>
+      <strong>${esc(funding[rec.funding])}</strong> · ${esc(formats[rec.study_format])}<br>
+      ${esc(rec.direction)} · ${distance(rec)} · ${rec.has_dormitory ? 'есть общежитие' : 'без общежития'}
+    </div>
+    <div class="score-line">
+      <small>Справочник без указания года</small>
+      <p>${thresholds(rec)}</p>
+      ${rec.history ? `<p class="year-score">${esc(rec.history)}</p>` : ''}
+      ${rec.difference ? `<p class="score-warning">${esc(rec.difference)}</p>` : ''}
+    </div>
+    ${rec.reasons?.length ? `<ul>${rec.reasons.map(reason => `<li>${esc(reason)}</li>`).join('')}</ul>` : ''}
+    <div class="action-row">
+      ${rec.in_catalog ? `<a href="catalog.html?id=${id}" aria-label="Карточка в каталоге, ${title}, ${esc(uni)}">${rec.history ? 'История баллов' : 'В каталог'} →</a>` : ''}
+      ${rec.hasForecast ? `<a href="forecast.html?id=${id}" aria-label="Прогноз, ${title}, ${esc(uni)}">Прогноз</a>` : ''}
+      ${site ? `<a href="${esc(site)}" target="_blank" rel="noopener noreferrer">Сайт вуза ↗</a>` : ''}
+    </div>
+  </article>`;
+}
 
-  const requestData = transformToRecommendRequest(userData, userId);
-
-  console.log('Отправляем запрос на /api/recommend:', JSON.stringify(requestData, null, 2));
-
-  let response;
-  if (USE_RECOMMENDATIONS_MOCK) {
-    response = await mockRecommendationsAPI('/api/recommend');
-  } else {
-    response = await API.postRecommendations(requestData);
+function showResults(result, source) {
+  if (!Array.isArray(result.recommendations)) throw new Error('Нет списка рекомендаций');
+  const list = result.recommendations.map(rec => withHistory(rec, result.total_score));
+  const messages = [...(result.warnings || [])];
+  const warnings = messages.join(' ');
+  if (list.length === 0) {
+    byId('pickStatus').textContent = `${warnings || 'Подходящих вариантов нет.'} Измените форму обучения или приоритеты.`;
+    byId('pickStatus').focus();
+    return;
   }
-
-  console.log('Ответ от бэка:', response);
-
-  if (response && response.recommendations) {
-    // Фильтруем: оставляем только вузы с match_score > 0
-    response.recommendations = response.recommendations.filter(rec => rec.match_score > 0);
+  const info = `${source} · ${fmt(result.total_score)} из 400. В карточках приведены пороги из каталога в баллах. Итог зачисления зависит от конкурса.`;
+  byId('userInfo').textContent = info;
+  byId('warnings').textContent = warnings;
+  byId('warnings').hidden = !warnings;
+  const grid = byId('recommendationsGrid');
+  grid.innerHTML = list.map(card).join('');
+  for (const button of grid.querySelectorAll('.campus button')) {
+    const images = UNIVERSITY_IMAGES[list[button.dataset.index].university_name];
+    let position = Number(button.dataset.index) % images.length;
+    button.addEventListener('click', () => {
+      position = (position + 1) % images.length;
+      const image = button.previousElementSibling;
+      image.src = images[position];
+      button.textContent = `${position + 1} / ${images.length} →`;
+    });
   }
+  const lines = [
+    'ВУЗ-Аналитика · Рекомендации', new Date().toLocaleDateString('ru-RU'),
+    config.demo ? 'Демонстрационный режим' : '', info, warnings,
+    ...list.map((rec, i) => [
+      `\n${i + 1}. ${rec.university_name} · ${rec.university_city} · ${distance(rec)}`,
+      rec.specialty_name, `${rec.direction} · ${formats[rec.study_format]} · ${funding[rec.funding]}`,
+      'Справочник без указания года. ' + thresholds(rec), rec.history, rec.difference, ...(rec.reasons || [])
+    ].filter(Boolean).join('\n'))
+  ];
+  report = new File([lines.filter(Boolean).join('\n')], 'recommendations.txt', { type: 'text/plain;charset=utf-8' });
+  byId('shareResultsBtn').hidden = !(navigator.share && navigator.canShare?.({ files: [report] }));
+  byId('resultsSection').hidden = false;
+  byId('resultTitle').textContent = `Подходящие варианты · ${list.length}`;
+  byId('resultTitle').focus();
+  byId('resultsSection').scrollIntoView({ block: 'start' });
+}
 
-  if (response && response.recommendations) {
-    renderRecommendations(response.recommendations);
-    if (shareBtn) shareBtn.style.display = 'flex';
-  } else {
-    console.error('❌ Ошибка: рекомендации не пришли', response);
-    resultsGrid.innerHTML = '<div style="color:#5a6077; text-align:center; padding:60px;">Для вас нет подходящих вузов! ;(</div>';
-    if (shareBtn) shareBtn.style.display = 'none';
+async function searchRecommendations(payload, source) {
+  invalidateResults();
+  const controller = new AbortController();
+  activeRequest = controller;
+  const status = byId('pickStatus');
+  status.textContent = 'Подбираем специальности…';
+  try {
+    const result = await API.postRecommendations(payload, controller.signal);
+    if (activeRequest !== controller) return;
+    status.textContent = '';
+    showResults(result, source);
+  } catch (error) {
+    if (activeRequest !== controller) return;
+    const message = error.status === 400 && error.body?.error;
+    status.textContent = message || (payload.response_token && [401, 403, 404].includes(error.status)
+      ? 'Код анкеты не найден. Проверьте код и повторите запрос.'
+      : 'Не удалось получить рекомендации. Повторите подбор.');
+    status.focus();
   }
+}
+
+function downloadReport() {
+  if (!report) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(report);
+  link.download = report.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 async function shareRecommendations() {
-  const userId = document.getElementById('userIdInput').value.trim();
-  const shareBtn = document.getElementById('shareResultsBtn');
-
-  if (!userId) {
-    alert('Сначала найдите пользователя');
-    return;
-  }
-
-  if (!currentRecommendations || currentRecommendations.length === 0) {
-    alert('Нет рекомендаций для сохранения');
-    return;
-  }
-
-  shareBtn.innerHTML = 'Подготовка...';
-  shareBtn.disabled = true;
-
+  const file = report;
+  if (!file) return;
   try {
-    const userInfoDiv = document.getElementById('userInfo');
-    const userName = userInfoDiv.querySelector('.user-nickname')?.innerText || `ID: ${userId}`;
-
-    let report = `ВУЗ-АНАЛИТИКА
-Рекомендации на основе ваших предпочтений
-Пользователь: ${userName}
-Дата: ${new Date().toLocaleDateString()}
-
-===========================================
-РЕКОМЕНДОВАННЫЕ ВУЗЫ
-===========================================
-
-`;
-
-    currentRecommendations.forEach((rec, idx) => {
-      report += `${idx + 1}. ${rec.university_name}
-   Город: ${rec.university_city}
-   Направление: ${rec.direction}
-   Специальность: ${rec.specialty_name || '—'}
-   Совпадение: ${Math.round(rec.match_score)}%
-   Расстояние: ${rec.distance_km?.toFixed(1) || '?'} км
-
-`;
-    });
-
-    report += `===========================================
-ВУЗ-АНАЛИТИКА — подбор вузов на основе статистических данных`;
-
-    const fileBlob = new Blob([report], { type: 'text/plain' });
-    const fileName = `recommendations_${userId}.txt`;
-
-    shareBtn.innerHTML = 'Готово...';
-
-    if (navigator.canShare && navigator.canShare({ files: [new File([fileBlob], fileName, { type: 'text/plain' })] })) {
-      const userChoice = confirm('Нажмите OK, чтобы поделиться файлом, или Отмена, чтобы скачать');
-
-      if (userChoice) {
-        const file = new File([fileBlob], fileName, { type: 'text/plain' });
-        await navigator.share({
-          title: `Рекомендации для ID ${userId}`,
-          text: `Рекомендованные вузы для пользователя ${userName}`,
-          files: [file]
-        });
-      } else {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(fileBlob);
-        link.download = fileName;
-        link.click();
-        URL.revokeObjectURL(link.href);
-      }
-    } else {
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(fileBlob);
-      link.download = fileName;
-      link.click();
-      URL.revokeObjectURL(link.href);
-      alert('Файл скачан. Функция "Поделиться" недоступна в этом браузере.');
-    }
-
-    shareBtn.innerHTML = '📎 Поделиться';
-    shareBtn.disabled = false;
-
+    await navigator.share({ title: 'ВУЗ-Аналитика · Рекомендации', files: [file] });
   } catch (error) {
-    console.error('Ошибка:', error);
-    alert('Не удалось подготовить файл');
-    shareBtn.innerHTML = '📎 Поделиться';
-    shareBtn.disabled = false;
-  }
-}
-
-function initSliderForCard(card) {
-  const slider = card.querySelector('.uni-slider');
-  if (!slider) return;
-
-  const track = slider.querySelector('.uni-slides');
-  if (!track || track.children.length <= 1) return;
-
-  let index = 0;
-  let interval = null;
-  let isActive = false;
-
-  const stopSlider = () => {
-    if (interval) {
-      clearInterval(interval);
-      interval = null;
+    if (report === file && error.name !== 'AbortError') {
+      byId('exportStatus').textContent = 'Не удалось поделиться. Скачайте текстовый файл.';
     }
-    index = 0;
-    track.style.transform = 'translateX(0)';
-    isActive = false;
-  };
-
-  const startSlider = () => {
-    if (interval) clearInterval(interval);
-    if (!isActive) return;
-
-    interval = setInterval(() => {
-      if (!isActive || !track.children.length) {
-        if (interval) clearInterval(interval);
-        return;
-      }
-      index = (index + 1) % track.children.length;
-      track.style.transform = `translateX(-${index * 100}%)`;
-    }, 1200);
-  };
-
-  slider.removeEventListener('mouseenter', slider._mouseEnterHandler);
-  slider.removeEventListener('mouseleave', slider._mouseLeaveHandler);
-
-  slider._mouseEnterHandler = () => {
-    isActive = true;
-    startSlider();
-  };
-  slider._mouseLeaveHandler = () => {
-    isActive = false;
-    stopSlider();
-  };
-
-  slider.addEventListener('mouseenter', slider._mouseEnterHandler);
-  slider.addEventListener('mouseleave', slider._mouseLeaveHandler);
+  }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  loadResponses();
-
-  const searchBtn = document.getElementById('searchBtn');
-  if (searchBtn) {
-    searchBtn.addEventListener('click', searchRecommendations);
+async function loadExamples() {
+  const hint = byId('demoHint');
+  byId('demoForm').hidden = false;
+  try {
+    const rows = await API.fetchResponses();
+    for (const row of rows || []) {
+      if (/^[1-9]\d*$/.test(row._id)) examples.set(String(row._id), row);
+    }
+    if (!examples.size) {
+      hint.textContent = 'Примеров пока нет. Заполните форму вручную.';
+      return;
+    }
+    const ids = [...examples.keys()];
+    byId('exampleIds').replaceChildren(...ids.map(id => new Option(id, id)));
+    byId('userIdInput').value = examples.has('2') ? '2' : ids[0];
+    byId('searchBtn').disabled = false;
+    hint.textContent = `Выберите одну из синтетических анкет (${ids.length}) или заполните форму ниже.`;
+  } catch {
+    hint.textContent = 'Примеры недоступны. Можно заполнить форму вручную.';
   }
+}
 
-  const shareBtn = document.getElementById('shareResultsBtn');
-  if (shareBtn) {
-    shareBtn.addEventListener('click', shareRecommendations);
+async function initialize() {
+  byId('retryConfig').hidden = true;
+  try {
+    config = await API.config();
+    if (config.cities?.length) byId('cities').replaceChildren(...config.cities.map(city => new Option(city, city)));
+    byId('configStatus').hidden = true;
+    byId('picker').hidden = false;
+    if (config.demo) loadExamples();
+  } catch {
+    byId('configStatus').textContent = 'Не удалось загрузить настройки подбора.';
+    byId('retryConfig').hidden = false;
   }
+}
 
-  const userIdInput = document.getElementById('userIdInput');
-  if (userIdInput) {
-    userIdInput.addEventListener('keypress', e => {
-      if (e.key === 'Enter') searchRecommendations();
-    });
+byId('demoForm').addEventListener('submit', event => {
+  event.preventDefault();
+  invalidateResults();
+  const id = byId('userIdInput').value;
+  const row = examples.get(id);
+  if (!row) {
+    byId('pickStatus').textContent = 'Анкета не найдена. Выберите ID из списка.';
+    byId('pickStatus').focus();
+    return;
   }
+  useExample(row);
+  if (profile.reportValidity()) searchRecommendations(collectProfile(), 'Синтетическая анкета №' + id);
 });
+byId('tokenForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const field = byId('responseToken');
+  const token = field.value.trim();
+  field.value = '';
+  searchRecommendations({ response_token: token }, 'По коду анкеты');
+});
+profile.addEventListener('submit', event => {
+  event.preventDefault();
+  searchRecommendations(collectProfile(), 'Ручной подбор');
+});
+profile.addEventListener('reset', () => {
+  invalidateResults();
+  byId('responseToken').value = '';
+  byId('userIdInput').value = '';
+  requestAnimationFrame(updateProfile);
+});
+byId('picker').addEventListener('input', () => {
+  invalidateResults();
+  updateProfile();
+});
+byId('saveResultsBtn').addEventListener('click', downloadReport);
+byId('shareResultsBtn').addEventListener('click', shareRecommendations);
+byId('retryConfig').addEventListener('click', initialize);
+initialize();

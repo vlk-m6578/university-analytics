@@ -18,18 +18,7 @@ type ConfidenceResult struct {
 }
 
 func ConfidenceIntervalsForFactors(responses []map[string]string) *ConfidenceResult {
-	factors := []string{
-		"Насколько для Вас важно поступление на бюджетную форму обучения?",
-		"Насколько для Вас важна близость ВУЗа к дому?",
-		"Насколько для Вас важно наличие общежития?",
-	}
-
-	factorNames := map[string]string{
-		"Насколько для Вас важно поступление на бюджетную форму обучения?": "Бюджет",
-		"Насколько для Вас важна близость ВУЗа к дому?":                    "Близость к дому",
-		"Насколько для Вас важно наличие общежития?":                       "Общежитие",
-	}
-
+	factors := []string{budgetImportanceKey, distanceKey, dormitoryKey}
 	var intervals []ConfidenceInterval
 
 	for _, factor := range factors {
@@ -42,17 +31,26 @@ func ConfidenceIntervalsForFactors(responses []map[string]string) *ConfidenceRes
 			}
 		}
 
-		if len(values) == 0 {
+		stdDev := StdDev(values)
+		if len(values) < 2 || stdDev == 0 {
 			continue
 		}
 
 		mean := Mean(values)
-		stdDev := StdDev(values)
 		n := float64(len(values))
 
-		z := 1.96
-
-		margin := z * (stdDev / math.Sqrt(n))
+		// For an estimated population variance use a Student t interval.
+		// Its two-sided 5% critical value satisfies t² ~ F(1, n-1).
+		lo, hi := 0.0, 13.0
+		for i := 0; i < 48; i++ {
+			mid := (lo + hi) / 2
+			if fUpperP(mid*mid, 1, n-1) > alpha {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		margin := hi * stdDev / math.Sqrt(n)
 
 		intervals = append(intervals, ConfidenceInterval{
 			FactorName: factorNames[factor],

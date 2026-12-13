@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ВУЗ-Аналитика | Моделирование</title>
+  <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">К содержанию</a>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">ВУЗ<br>АНАЛИТИКА</div>
+      <nav class="nav" aria-label="Разделы сайта">
+        <a href="index.html">Главная</a>
+        <a href="catalog.html">Вузы и баллы</a>
+        <a href="forecast.html">Прогноз</a>
+        <a href="recommendations.html">Рекомендации</a>
+        <a href="simulation.html" class="active" aria-current="page">Моделирование</a>
+        <a href="https://docs.google.com/forms/d/e/1FAIpQLSf0kPORyCCDupVuDzdmvuKuWddl6kbFOCgZJ50XyfE42tGaxQ/viewform?usp=dialog" target="_blank" rel="noopener noreferrer" class="form-link">Опрос <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="sidebar-footer" id="footerCount"></div>
+    </aside>
+    <main class="main" id="content">
+      <header class="header">
+        <div>
+          <h1>Моделирование <span>по анкетам</span></h1>
+          <p>Насколько устойчивы различия в баллах ЦТ и ЦЭ между группами участников?</p>
+        </div>
+        <div class="update-badge" id="simStatus" role="status">Ожидание</div>
+      </header>
+      <div class="demo-note" id="demoNote" hidden></div>
+      <noscript>Для работы с данными включите JavaScript в браузере.</noscript>
+      <div class="section-title">
+        <h2>Важность бюджетного места</h2>
+        <button id="runSimBtn" class="btn" type="button">Пересчитать</button>
+      </div>
+      <p class="explanation">Участники сами оценили важность бюджета от 1 до 10. Указана средняя сумма баллов ЦТ и ЦЭ из 300. По этим ответам нельзя судить о фактическом зачислении. Для проверки значимости выбран порог p &lt; 0,05.</p>
+      <p class="explanation" id="seedInfo"></p>
+      <div id="simError" role="alert" class="page-status"></div>
+      <div id="simulationResults" hidden>
+        <div class="stats three" id="groupsContainer"></div>
+        <div class="stats-row">
+          <section class="stats-block">
+            <h3>Разница средних</h3>
+            <p class="explanation">Из среднего балла группы 8–10 вычитаем средний балл группы 1–3. Бутстрэп показывает, как меняется разница при повторной выборке с возвращением.</p>
+            <div id="bootstrapBlock"></div>
+          </section>
+          <section class="stats-block">
+            <h3>Перестановочный ANOVA</h3>
+            <p class="explanation">Перемешиваем принадлежность к группам и проверяем, как часто F-статистика не меньше исходной. В расчёт входят все группы с данными.</p>
+            <div id="permutationBlock"></div>
+          </section>
+        </div>
+          <section class="stats-block">
+            <h2>Исключение по одному участнику</h2>
+            <p class="explanation">Метод джекнайфа показывает, меняется ли вывод критерия Уэлча для групп 8–10 и 1–3 при исключении одной анкеты.</p>
+            <div id="jackknifeBlock"></div>
+          </section>
+        <section class="stats-block" id="histogramPanel" hidden>
+          <h3>Распределение p после исключения</h3>
+          <p id="histCaption" class="explanation"></p>
+          <div id="pValueHistogram"></div>
+        </section>
+      </div>
+
+      <div class="page-status" id="extendedStatus" role="status"></div>
+      <div id="extendedResults" hidden>
+        <h2 class="section-title">Проверка устойчивости</h2>
+        <div class="stats-row">
+          <section class="stats-block">
+            <h3>Бутстрэп и критерий Тьюки</h3>
+            <p class="explanation">Для пары групп 8–10 и 1–3 показаны интервал разницы средних и p с поправкой на множественные сравнения.</p>
+            <div id="bootTukeyBlock"></div>
+          </section>
+          <section class="stats-block">
+            <h3>Граница предпочтений</h3>
+            <p class="explanation">Логистическая модель оценивает, при каком балле ЦТ и ЦЭ ответы 8–10 и 1–3 равновероятны (по 50%). Для поступления используйте <a href="forecast.html">прогноз проходного балла</a>.</p>
+            <div id="thresholdBlock"></div>
+          </section>
+        </div>
+          <section class="stats-block">
+            <h3>Зависимость от размера выборки</h3>
+            <p class="explanation">Случайно выбираем часть анкет без возвращения. Для каждой подвыборки пересчитываем p по критерию Тьюки для групп 8–10 и 1–3.</p>
+            <div id="subsamplingBlock"></div>
+          </section>
+        <div class="stats-row">
+          <section class="stats-block">
+            <h3>Статистическая мощность</h3>
+            <p class="explanation">Доля запусков, в которых критерий Тьюки находит различие групп 8–10 и 1–3. Выборки сгенерированы из нормальных распределений с параметрами исходных групп.</p>
+            <div id="powerBlock"></div>
+          </section>
+          <section class="stats-block">
+            <h3>Чувствительность к шуму</h3>
+            <p class="explanation">К баллам добавляем случайный шум. Его величина задана в процентах от стандартного отклонения баллов. Полосы показывают долю статистически значимых результатов.</p>
+            <div id="sensitivityBlock"></div>
+          </section>
+        </div>
+          <section class="stats-block">
+            <h3>Сравнение методов</h3>
+            <p class="explanation">ANOVA оценивает все группы вместе. Другие методы сопоставляют пары, в том числе группы 8–10 и 1–3. Из-за разных предпосылок выводы могут различаться.</p>
+            <div id="methodsBlock"></div>
+          </section>
+      </div>
+      <footer class="footer">ВУЗ-АНАЛИТИКА · Приёмная кампания Беларуси</footer>
+    </main>
+  </div>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/simulation.js"></script>
+</body>
+</html>

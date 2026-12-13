@@ -1,0 +1,692 @@
+openapi: 3.0.3
+info:
+  title: Аналитика поступления в вузы
+  version: 1.0.0
+  description: |
+    Первый запуск с примерами использует синтетические анкеты и РТ. Оценки по каталогу и прогнозы
+    служат ориентиром. Прохождение порога само по себе не подтверждает зачисление. Каталог и все прогнозы ограничены дневными специальностями БГУ, БГУИР и БНТУ.
+    Все доли по прогнозам поступления выражены в процентах от 0 до 100.
+servers:
+  - url: /
+paths:
+  /health:
+    get:
+      summary: Проверить доступность БД и таблиц
+      responses:
+        '200':
+          description: Схема доступна
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ok]}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    head:
+      summary: Проверить готовность без тела ответа
+      responses:
+        '200': {description: Схема доступна}
+        '503': {description: БД или таблицы недоступны}
+  /api/config:
+    get:
+      summary: Прочитать режим работы и год по умолчанию
+      responses:
+        '200':
+          description: Публичные настройки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cities: {type: array, items: {type: string}}
+                  demo: {type: boolean, description: При старте сервера есть только примеры анкет и WEBHOOK_SECRET не задан}
+                  default_year: {type: integer}
+                  synthetic_rt: {type: boolean, description: Разрешены синтетические РТ}
+              example: {demo: true, default_year: 2026, synthetic_rt: true}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/form-webhook:
+    post:
+      summary: Сохранить ответы Google Forms из Apps Script
+      description: |
+        Тело до 128 КиБ. Передайте неизменный eventId из формы или положительный
+        rowNumber с исходным timestamp. При повторе события с теми же ответами
+        сервер возвращает прежние id и response_token. Для строки таблицы без
+        eventId ключ состоит из номера и момента отправки, приведённого к UTC.
+        Храните секрет на сервере. Токен передавайте только владельцу анкеты.
+      security:
+        - WebhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [timestamp, answers]
+              anyOf:
+                - required: [eventId]
+                - required: [rowNumber]
+              properties:
+                timestamp: {type: string, format: date-time}
+                rowNumber: {type: integer, minimum: 1}
+                eventId: {type: string, minLength: 1, maxLength: 256}
+                answers: {$ref: '#/components/schemas/Answers'}
+            example:
+              timestamp: '2026-03-26T14:09:10+03:00'
+              rowNumber: 4
+              eventId: 'demo-form-4'
+              answers:
+                'Введите сумму баллов ЦТ и ЦЭ (0-300):': [232]
+                'Введите средний балл аттестата:': '8,5'
+                'В каком городе Вы живёте?': Минск
+                'Какое IT-направление вас интересует?': Backend
+                'Какой формат обучения Вам подходит?': Очный (дневной)
+      responses:
+        '200':
+          description: Анкета сохранена или уже была получена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, id, response_token]
+                properties:
+                  status: {type: string, enum: [ok]}
+                  id: {type: integer}
+                  response_token: {type: string, description: Токен доступа к персональному подбору}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: Тот же ключ события использован с другими ответами
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500': {$ref: '#/components/responses/SurveyError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/recommend:
+    post:
+      summary: Подобрать до пяти специальностей
+      description: |
+        Передайте профиль без сохранения, ответы на вопросы или токен сохранённой анкеты.
+        Направление и форма должны совпасть. При важности от 8 бюджет и общежитие
+        обязательны. Для расстояния при 6–7 действует ограничение 300 км, от 8 — 150 км
+        по прямой. При неизвестных координатах строгий фильтр расстояния исключает вариант.
+        Значения специальных условий проверяются по каталогу, влияние медали требует
+        подтверждения. Вариант benefit означает возможную льготу.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/Profile'}
+                - type: object
+                  required: [response_token]
+                  properties:
+                    response_token: {type: string, maxLength: 80}
+                - type: object
+                  required: [answers]
+                  properties:
+                    answers: {$ref: '#/components/schemas/Answers'}
+            examples:
+              manual:
+                summary: Ручной ввод
+                value:
+                  avg_score: 260
+                  avg_grade: 8.5
+                  direction: Backend
+                  study_format: fulltime
+                  city: Минск
+                  budget_importance: 8
+                  distance_importance: 5
+                  dormitory_importance: 6
+                  benefits: {gold_medal: false}
+              token:
+                summary: Замените значение токеном из ответа на отправку анкеты
+                value: {response_token: '23.example'}
+      responses:
+        '200':
+          description: Пороги из исходного справочника без года. Пустой список допустим
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total_score, recommendations, warnings]
+                properties:
+                  total_score: {type: number, description: Сумма ЦТ и ЦЭ плюс средний балл аттестата × 10}
+                  recommendations:
+                    type: array
+                    maxItems: 5
+                    items: {$ref: '#/components/schemas/Recommendation'}
+                  warnings: {type: array, items: {type: string}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/SurveyError'}
+  /api/responses:
+    get:
+      summary: Загрузить примеры анкет
+      description: Доступны только сгенерированные примеры. При настроенном вебхуке или наличии реальных анкет при запуске API доступ закрыт.
+      responses:
+        '200':
+          description: Массив ответов со служебными полями
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    _id: {type: string, example: '2'}
+                    _timestamp: {type: string, format: date-time}
+                  additionalProperties: {type: string}
+        '403':
+          description: Демонстрационный режим выключен
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500': {$ref: '#/components/responses/ReadError'}
+  /api/stats:
+    get:
+      summary: Получить сводку и результаты статистических тестов
+      responses:
+        '200':
+          description: При отсутствии анкет возвращаются summary и message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  summary:
+                    type: object
+                    properties:
+                      count: {type: integer}
+                      mean_age: {type: number, nullable: true}
+                      mean_score: {type: number, nullable: true}
+                      gender: {$ref: '#/components/schemas/Groups'}
+                      formats: {$ref: '#/components/schemas/Groups'}
+                      languages: {$ref: '#/components/schemas/Groups'}
+                      updated_at: {type: string, format: date-time, nullable: true}
+                  counts:
+                    type: object
+                    description: Полнота данных по сумме баллов за экзамены
+                    properties:
+                      total: {type: integer}
+                      valid: {type: integer}
+                      invalid: {type: integer}
+                      missing: {type: integer}
+                  ranking: {}
+                  anova_budget: {}
+                  anova_distance: {}
+                  anova_dormitory: {}
+                  kruskal_wallis: {}
+                  spearman: {}
+                  tukey: {}
+                  confidence_intervals: {}
+        '500': {$ref: '#/components/responses/ReadError'}
+  /api/simulation:
+    get:
+      summary: Сравнить группы по важности бюджета
+      responses:
+        '200':
+          description: Бутстрэп, перестановочная проверка и исключение наблюдений либо сообщение о нехватке данных
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seed: {type: integer}
+                  title: {type: string}
+                  groups: {type: array, items: {type: object}}
+                  bootstrap: {type: object}
+                  permutation: {type: object}
+                  jackknife: {type: object}
+                  message: {type: string}
+        '500': {$ref: '#/components/responses/ReadError'}
+  /api/simulation/extended:
+    get:
+      summary: Проверить устойчивость статистических выводов
+      responses:
+        '200':
+          description: Расширенные тесты, причина недоступности или сообщение о нехватке данных
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seed: {type: integer}
+                  available: {type: boolean}
+                  reason: {type: string}
+                  bootstrap_tukey: {type: object, nullable: true}
+                  subsampling: {type: object, nullable: true}
+                  power: {type: object, nullable: true}
+                  sensitivity: {type: object, nullable: true}
+                  methods_compare: {type: object, nullable: true}
+                  threshold: {type: object, nullable: true}
+                  message: {type: string}
+        '500': {$ref: '#/components/responses/ReadError'}
+  /api/catalog:
+    get:
+      summary: Получить специальности, историю проходных баллов и РТ за выбранный год
+      parameters:
+        - {$ref: '#/components/parameters/Year'}
+        - {$ref: '#/components/parameters/University'}
+      responses:
+        '200':
+          description: Весь архив, включая годы после выбранного года РТ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: {type: integer}
+                  universities:
+                    type: array
+                    description: Доступные вузы дневного каталога с учётом фильтра
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        city: {type: string}
+                        lat: {type: number}
+                        lon: {type: number}
+                        has_dormitory: {type: boolean}
+                  specialties: {type: array, items: {$ref: '#/components/schemas/Specialty'}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/prediction/pass-score:
+    get:
+      summary: Оценить бюджетные пороги на заданный год
+      description: Учитываются проходные баллы только за предшествующие годы и два доступных РТ целевого года.
+      parameters:
+        - {$ref: '#/components/parameters/Year'}
+        - {$ref: '#/components/parameters/University'}
+        - {$ref: '#/components/parameters/Method'}
+        - {$ref: '#/components/parameters/Weight'}
+      responses:
+        '200':
+          description: Прогнозы для специальностей с историей в порядке убывания балла
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: {type: integer}
+                  rt_weight: {type: number}
+                  method: {type: string}
+                  predictions: {type: array, items: {$ref: '#/components/schemas/Prediction'}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/prediction/backtest:
+    get:
+      summary: Сравнить три метода на прошлых кампаниях без РТ
+      parameters:
+        - {$ref: '#/components/parameters/Year'}
+        - {$ref: '#/components/parameters/University'}
+      responses:
+        '200':
+          description: Годы до выбранного включительно. У общей строки year равен 0. При отсутствии примеров заполнено только message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  years: {type: array, items: {$ref: '#/components/schemas/BacktestYear'}}
+                  overall: {$ref: '#/components/schemas/BacktestYear'}
+                  beats_naive_pct: {type: number, description: Снижение MAE против последнего значения в процентах}
+                  message: {type: string, example: not enough history}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/prediction/cohort:
+    get:
+      summary: Оценить долю участников с баллом не ниже хотя бы одного порога
+      description: |
+        Участвуют только дневные анкеты. Выбор вуза применяется до отбора пяти рекомендаций с учётом балла абитуриента.
+        Режим direction отбирает программы по направлению и форме без предварительного сравнения баллов.
+        В обоих случаях знаменатель включает только участников хотя бы с одним известным прогнозом.
+      parameters:
+        - {$ref: '#/components/parameters/Year'}
+        - {$ref: '#/components/parameters/University'}
+        - {$ref: '#/components/parameters/Method'}
+        - {$ref: '#/components/parameters/Weight'}
+        - name: scope
+          in: query
+          schema: {type: string, enum: [recommended, direction], default: recommended}
+        - name: delta
+          in: query
+          description: Изменение итогового балла для сценария после отбора специальностей
+          schema: {type: integer, minimum: -50, maximum: 50, default: 0}
+      responses:
+        '200':
+          description: Агрегаты по анкетам без персональных ответов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  invalid: {type: integer, description: Анкеты с ошибками}
+                  no_matches: {type: integer, description: Участники без подходящих программ}
+                  missing_threshold: {type: integer, description: Участники с подходящими программами без известного порога}
+                  options:
+                    type: object
+                    properties:
+                      year: {type: integer}
+                      rt_weight: {type: number}
+                      method: {type: string}
+                      university_id: {type: integer}
+                      delta: {type: integer}
+                      scope: {type: string}
+                  forecast: {$ref: '#/components/schemas/Forecast'}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/prediction/enrollment:
+    post:
+      summary: Смоделировать поступление переданной группы
+      description: |
+        До 1 МиБ, до 1000 участников и 10 000 пар участник–специальность.
+        Положительные ID участников должны быть уникальны. Для всех упоминаний одной
+        специальности параметры должны совпадать. Если порог не задан и прогноз
+        недоступен, специальность пропускается. Участники без порогов исключаются. Специальности вне дневного каталога пропускаются даже при указанном пороге.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [students]
+              additionalProperties: false
+              properties:
+                year: {$ref: '#/components/schemas/Year'}
+                method: {$ref: '#/components/schemas/Method'}
+                rt_weight: {$ref: '#/components/schemas/Weight'}
+                student_sigma: {type: number, minimum: 0, maximum: 100, default: 12, description: При нуле используется значение по умолчанию}
+                students:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [score]
+                    properties:
+                      id: {type: integer, minimum: 0}
+                      score: {type: number, minimum: 0, maximum: 400}
+                      recs: {type: array, items: {$ref: '#/components/schemas/Choice'}}
+            example:
+              year: 2026
+              method: mean
+              rt_weight: 0
+              students:
+                - id: 1
+                  score: 370
+                  recs: [{specialty_id: 191}, {specialty_id: 163}]
+                - id: 2
+                  score: 335
+                  recs: [{specialty_id: 191}]
+      responses:
+        '200':
+          description: Результат по участникам с известными порогами
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: {type: integer}
+                  forecast: {$ref: '#/components/schemas/Forecast'}
+                  excluded: {type: integer}
+                  skipped_specialty_ids: {type: array, items: {type: integer}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    WebhookSecret:
+      type: apiKey
+      in: header
+      name: X-Webhook-Secret
+  responses:
+    BadInput:
+      description: Неверные параметры или формат тела
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Не прошла проверка секрета или токена
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    SurveyError:
+      description: Ошибка сохранения анкеты или чтения данных
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ReadError:
+      description: Ошибка чтения анкет
+      content:
+        text/plain:
+          schema: {type: string}
+    Unavailable:
+      description: Данные или интеграция недоступны
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  parameters:
+    Year:
+      name: year
+      in: query
+      schema: {$ref: '#/components/schemas/Year'}
+    Weight:
+      name: rt_weight
+      in: query
+      schema: {$ref: '#/components/schemas/Weight'}
+    Method:
+      name: method
+      in: query
+      schema: {$ref: '#/components/schemas/Method'}
+    University:
+      name: university_id
+      in: query
+      description: ID БГУ, БГУИР или БНТУ из каталога. Значение 0 означает все три вуза.
+      schema: {type: integer, minimum: 0, default: 0}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    Year: {type: integer, minimum: 2024, maximum: 2027, default: 2026}
+    Weight: {type: number, minimum: 0, maximum: 1, default: 0.5}
+    Method:
+      type: string
+      enum: [weighted, mean, last]
+      default: weighted
+      description: Взвешенное среднее с трендом, простое среднее или последний известный балл
+    Groups:
+      type: array
+      items:
+        type: object
+        properties:
+          name: {type: string}
+          count: {type: integer}
+    Answers:
+      type: object
+      description: |
+        Вопросы формы или короткие ключи профиля. Нужны сумма экзаменов, средний балл,
+        город и форма обучения. Если явного направления нет, сервер пробует вывести его
+        из ответов о навыках. Льготы передаются текстом либо списком.
+      additionalProperties:
+        anyOf:
+          - {type: string}
+          - {type: number}
+          - {type: boolean}
+          - {type: array, items: {}}
+    Importance: {type: integer, minimum: 1, maximum: 10, default: 5}
+    Format: {type: string, enum: [fulltime, parttime, distance]}
+    Profile:
+      type: object
+      required: [avg_score, avg_grade, city, direction, study_format]
+      additionalProperties: false
+      properties:
+        avg_score: {type: integer, minimum: 0, maximum: 300, description: Сумма баллов ЦТ и ЦЭ}
+        avg_grade: {type: number, minimum: 0, maximum: 10, description: Средний балл аттестата}
+        city: {type: string, minLength: 1, maxLength: 120}
+        direction: {type: string, enum: [Backend, Frontend, DataScience, DevOps, Mobile, Embedded]}
+        study_format: {$ref: '#/components/schemas/Format'}
+        budget_importance: {$ref: '#/components/schemas/Importance'}
+        dormitory_importance: {$ref: '#/components/schemas/Importance'}
+        distance_importance: {$ref: '#/components/schemas/Importance'}
+        benefits:
+          type: object
+          additionalProperties: false
+          properties:
+            gold_medal: {type: boolean}
+            silver_medal: {type: boolean}
+            republican_olympiad: {type: boolean}
+            regional_olympiad: {type: boolean}
+            first_sports_rank: {type: boolean}
+            university_diploma: {type: boolean}
+    Recommendation:
+      type: object
+      properties:
+        specialty_id: {type: integer}
+        in_catalog: {type: boolean, description: Есть в дневном каталоге трёх вузов}
+        latest_year: {type: integer, nullable: true}
+        latest_budget: {type: number, nullable: true}
+        university_id: {type: integer}
+        university_name: {type: string}
+        university_city: {type: string}
+        specialty_name: {type: string}
+        direction: {type: string}
+        study_format: {$ref: '#/components/schemas/Format'}
+        distance_km: {type: number, nullable: true}
+        has_dormitory: {type: boolean}
+        pass_score_budget: {type: integer, nullable: true}
+        pass_score_paid: {type: integer, nullable: true}
+        funding: {type: string, enum: [budget, paid, benefit]}
+        reasons: {type: array, items: {type: string}}
+    Specialty:
+      type: object
+      properties:
+        id: {type: integer}
+        university_id: {type: integer}
+        university: {type: string}
+        city: {type: string}
+        name: {type: string}
+        direction: {type: string}
+        study_format: {type: string, enum: [fulltime]}
+        catalog_budget: {type: integer, nullable: true}
+        catalog_paid: {type: integer, nullable: true}
+        rt_year: {type: integer}
+        rt1: {type: number}
+        rt2: {type: number}
+        synthetic_rt: {type: boolean}
+        history:
+          type: array
+          description: Только полные бюджетные проходные баллы
+          items:
+            type: object
+            properties:
+              year: {type: integer}
+              score: {type: number}
+        results:
+          type: array
+          description: Пропуски в источниках сохраняются как null
+          items:
+            type: object
+            properties:
+              year: {type: integer}
+              pass_score: {type: number, nullable: true}
+              partial_score: {type: number, nullable: true, description: Полупроходной балл}
+              paid_score: {type: number, nullable: true}
+              paid_partial_score: {type: number, nullable: true, description: Полупроходной балл на платное обучение}
+              source_url: {type: string}
+              source_name: {type: string}
+              note: {type: string}
+              paid_url: {type: string}
+              paid_name: {type: string}
+              paid_note: {type: string}
+    Prediction:
+      type: object
+      properties:
+        id: {type: integer, description: ID специальности}
+        university_id: {type: integer}
+        university: {type: string}
+        name: {type: string}
+        direction: {type: string}
+        study_format: {type: string, enum: [fulltime]}
+        method: {type: string}
+        last_year: {type: integer}
+        baseline: {type: number}
+        predicted: {type: number}
+        trend_per_year: {type: number}
+        years_used: {type: integer}
+        used_rt: {type: boolean}
+        synthetic_rt: {type: boolean}
+        rt_average: {type: number}
+        sigma: {type: number}
+        low: {type: number}
+        high: {type: number}
+    Errors:
+      type: object
+      properties:
+        n: {type: integer}
+        mae: {type: number}
+        rmse: {type: number}
+        bias: {type: number}
+        within_10: {type: number, description: Доля ошибок до 10 баллов включительно в процентах}
+    BacktestYear:
+      type: object
+      properties:
+        year: {type: integer}
+        model: {$ref: '#/components/schemas/Errors'}
+        naive_last_year: {$ref: '#/components/schemas/Errors'}
+        plain_mean: {$ref: '#/components/schemas/Errors'}
+    Choice:
+      type: object
+      required: [specialty_id]
+      properties:
+        specialty_id: {type: integer, minimum: 1}
+        university_id: {type: integer}
+        name: {type: string}
+        university: {type: string}
+        study_format: {type: string}
+        threshold: {type: number, minimum: 0, maximum: 400, description: При нуле используется прогноз}
+        sigma: {type: number, minimum: 0, maximum: 100, description: При нуле берётся разброс прогноза или 8 баллов}
+    Forecast:
+      type: object
+      nullable: true
+      description: |
+        При отсутствии участников с известными порогами возвращается null.
+        direct_passed и direct_share рассчитаны сравнением с порогами, включая равенство.
+        expected_passed и share получены методом Монте-Карло. low и high — 10-й и 90-й
+        процентили числа прошедших. Один человек учитывается один раз в целом и один раз в вузе.
+      properties:
+        students: {type: integer}
+        direct_passed: {type: integer}
+        direct_share: {type: number}
+        expected_passed: {type: number}
+        share: {type: number}
+        low: {type: number}
+        high: {type: number}
+        by_specialty: {type: array, items: {$ref: '#/components/schemas/Outcome'}}
+        by_university: {type: array, items: {$ref: '#/components/schemas/Outcome'}}
+        score_counts:
+          type: array
+          description: Интервалы по 50 баллов от 0 до 400, последний включает 400
+          minItems: 8
+          maxItems: 8
+          items: {type: integer}
+        iterations: {type: integer, example: 2000}
+        seed: {type: integer, example: 2026}
+    Outcome:
+      type: object
+      properties:
+        specialty_id: {type: integer}
+        university_id: {type: integer}
+        university: {type: string}
+        name: {type: string}
+        study_format: {type: string, enum: [fulltime]}
+        recommended: {type: integer}
+        direct_passed: {type: integer}
+        direct_share: {type: number}
+        expected_passed: {type: number}
+        pass_rate: {type: number}

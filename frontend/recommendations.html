@@ -1,73 +1,149 @@
 <!DOCTYPE html>
 <html lang="ru">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ВУЗ-Аналитика | Рекомендации</title>
   <link rel="stylesheet" href="static/css/style.css">
 </head>
-
 <body>
+  <a class="skip-link" href="#content">К содержанию</a>
   <div class="app">
     <aside class="sidebar">
       <div class="logo">ВУЗ<br>АНАЛИТИКА</div>
-      <nav class="nav">
+      <nav class="nav" aria-label="Разделы сайта">
         <a href="index.html">Главная</a>
-        <a href="recommendations.html" class="active">Рекомендации</a>
-        <a href="https://docs.google.com/forms/d/e/1FAIpQLSf0kPORyCCDupVuDzdmvuKuWddl6kbFOCgZJ50XyfE42tGaxQ/viewform?usp=dialog" target="_blank" class="form-link">Опрос</a>
+        <a href="catalog.html">Вузы и баллы</a>
+        <a href="forecast.html">Прогноз</a>
+        <a href="recommendations.html" class="active" aria-current="page">Рекомендации</a>
+        <a href="simulation.html">Моделирование</a>
+        <a href="https://docs.google.com/forms/d/e/1FAIpQLSf0kPORyCCDupVuDzdmvuKuWddl6kbFOCgZJ50XyfE42tGaxQ/viewform?usp=dialog" target="_blank" rel="noopener noreferrer" class="form-link">Опрос <span aria-hidden="true">↗</span></a>
       </nav>
-      <div class="sidebar-footer"></div>
+      <div class="sidebar-footer" id="footerCount"></div>
     </aside>
-
-    <main class="main">
-      <div class="header">
+    <main class="main" id="content">
+      <header class="header">
         <div>
-          <h1>РЕКОМЕНДАЦИИ <span>по ID</span></h1>
-          <p>Введите ID пользователя для получения рекомендованных вузов</p>
+          <h1>Подбор <span>специальностей</span></h1>
+          <p>Сравните свои баллы с порогами из каталога и уточните условия обучения.</p>
         </div>
-      </div>
+        <a href="catalog.html">Открыть каталог →</a>
+      </header>
+      <div class="demo-note" id="demoNote" hidden></div>
+      <noscript>Для работы с данными включите JavaScript в браузере.</noscript>
+      <div id="configStatus" class="page-status" role="status">Загружаем настройки…</div>
+      <button id="retryConfig" class="btn" hidden>Повторить</button>
+      <div id="picker" hidden>
+        <form id="demoForm" class="stats-block pick-example" hidden>
+          <div>
+            <h2>Пример из демо</h2>
+            <p class="explanation" id="demoHint">Загружаем примеры…</p>
+          </div>
+          <div class="action-row">
+            <label for="userIdInput">ID анкеты</label>
+            <input id="userIdInput" type="number" min="1" step="1" required list="exampleIds" placeholder="2" aria-describedby="demoHint">
+            <datalist id="exampleIds"></datalist>
+            <button type="submit" class="secondary-btn" id="searchBtn" disabled>Найти</button>
+          </div>
+        </form>
 
-      <div class="filter-section">
-        <div style="display: flex; gap: 16px; margin-top: 20px; flex-wrap: wrap;">
-          <input type="number" id="userIdInput" placeholder="Введите ваш ID (например: 1)"
-            style="flex:1; background:#1a1d27; border:1px solid #2a2f3f; padding:14px 18px; border-radius:16px; color:white; font-size:16px;">
-          <button id="searchBtn" class="btn" style="width: auto; padding: 14px 32px; margin-top: 0;">Найти</button>
-        </div>
-        <div id="errorMessage" style="margin-top: 12px; color: #ff4d4d; display: none;"></div>
-      </div>
+        <form id="profileForm" method="post" class="stats-block">
+          <h2>Ваши данные</h2>
+          <div class="field-grid">
+            <label>Сумма ЦТ и ЦЭ, 0–300
+              <input name="avg_score" type="number" min="0" max="300" step="1" placeholder="Например, 250" required>
+            </label>
+            <label>Средний балл аттестата, 0–10
+              <input name="avg_grade" type="number" min="0" max="10" step="any" placeholder="Например, 8,5" required>
+            </label>
+            <div class="total-score">Итого из 400<output id="scorePreview">—</output></div>
+            <label>ИТ-направление
+              <select name="direction" required>
+                <option value="">Выберите направление</option>
+                <option value="Backend">Backend · серверная разработка</option>
+                <option value="Frontend">Frontend · веб-интерфейсы</option>
+                <option value="DataScience">Data Science · анализ данных</option>
+                <option value="DevOps">DevOps · инфраструктура</option>
+                <option value="Mobile">Mobile · приложения</option>
+                <option value="Embedded">Embedded · устройства</option>
+              </select>
+            </label>
+            <label>Форма обучения
+              <select name="study_format">
+                <option value="fulltime">Дневная</option>
+                <option value="parttime">Заочная</option>
+                <option value="distance">Дистанционная</option>
+              </select>
+            </label>
+            <label>Ваш город
+              <input name="city" list="cities" autocomplete="address-level2" placeholder="Введите город" maxlength="120" required>
+              <datalist id="cities">
+                <option>Минск</option><option>Гомель</option><option>Гродно</option>
+                <option>Витебск</option><option>Могилёв</option><option>Брест</option><option>Новополоцк</option>
+              </datalist>
+            </label>
+          </div>
+          <fieldset>
+            <legend>Что важно при выборе</legend>
+            <p class="explanation">1 — неважно, 10 — обязательно. При оценке от 8 учитываются только варианты с бюджетом или общежитием по выбранному критерию. Для близости к дому 6–7 означает до 300 км, 8–10 — до 150 км.</p>
+            <div class="field-grid">
+              <label>Бюджетное место
+                <span class="importance"><input name="budget_importance" type="range" min="1" max="10" value="5"><span class="importance-value" aria-hidden="true">5</span></span>
+              </label>
+              <label>Общежитие
+                <span class="importance"><input name="dormitory_importance" type="range" min="1" max="10" value="5"><span class="importance-value" aria-hidden="true">5</span></span>
+              </label>
+              <label>Близость к дому
+                <span class="importance"><input name="distance_importance" type="range" min="1" max="10" value="5"><span class="importance-value" aria-hidden="true">5</span></span>
+              </label>
+            </div>
+          </fieldset>
+          <details class="benefits">
+            <summary>Льготы и достижения <span id="benefitCount"></span></summary>
+            <p class="explanation">Медали учитываются для специальностей с соответствующим условием приёма. Остальные достижения требуют проверки в приёмной комиссии.</p>
+            <div class="field-grid">
+              <label><input type="checkbox" name="gold_medal"> Золотая медаль</label>
+              <label><input type="checkbox" name="silver_medal"> Серебряная медаль</label>
+              <label><input type="checkbox" name="republican_olympiad"> Республиканская олимпиада</label>
+              <label><input type="checkbox" name="regional_olympiad"> Областная олимпиада</label>
+              <label><input type="checkbox" name="first_sports_rank"> Первый спортивный разряд</label>
+              <label><input type="checkbox" name="university_diploma"> Диплом университетской олимпиады</label>
+            </div>
+          </details>
+          <div class="action-row">
+            <button class="btn" type="submit" id="pickBtn">Подобрать специальности</button>
+            <button class="secondary-btn" type="reset">Сбросить</button>
+          </div>
+        </form>
+        <details class="stats-block">
+          <summary>У меня есть код заполненной анкеты</summary>
+          <form id="tokenForm" method="post" class="action-row" autocomplete="off">
+            <label for="responseToken">Код анкеты</label>
+            <input name="response_token" id="responseToken" type="password" pattern=".*\S.*" maxlength="80" autocomplete="off" required>
+            <button type="submit" class="secondary-btn">Подобрать по коду</button>
+          </form>
+        </details>
 
-      <div class="stats-block" style="margin-top: 24px;">
-        <h3>Быстрый выбор (по ID)</h3>
-        <div id="userList" style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px;"></div>
+        <div id="pickStatus" class="page-status" role="status" tabindex="-1"></div>
+        <section id="resultsSection" hidden>
+          <div class="section-title">
+            <h2 tabindex="-1" id="resultTitle">Результаты подбора</h2>
+            <div class="action-row">
+              <button id="saveResultsBtn" class="secondary-btn">Скачать TXT</button>
+              <button id="shareResultsBtn" class="secondary-btn" hidden>Поделиться</button>
+            </div>
+          </div>
+          <p role="status" id="exportStatus"></p>
+          <p id="userInfo" class="explanation"></p>
+          <p id="warnings" class="explanation" hidden></p>
+          <div id="recommendationsGrid" class="cards"></div>
+        </section>
       </div>
-
-      <div id="resultsSection" style="margin-top: 32px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-          <h3 style="margin: 0;">Рекомендованные вузы</h3>
-          <button id="shareResultsBtn" class="share-results-btn" style="display: none;">
-            🔗 Поделиться
-          </button>
-        </div>
-        <div id="recommendationsGrid" class="cards" style="margin-top: 20px;">
-          <div style="color:#5a6077; text-align:center; padding:60px;">Введите ID для поиска</div>
-        </div>
-      </div>
-
-      <div id="userInfo"
-        style="margin-top: 24px; padding: 16px; background-color: #F5F0E8; border-radius: 16px; display: none;">
-        <!-- сюда инфу о пользователе -->
-      </div>
-
-      <div class="footer">© 2026 ВУЗ-АНАЛИТИИКА • рекомендации основаны на результатах опроса</div>
+      <footer class="footer">ВУЗ-АНАЛИТИКА · Приёмная кампания Беларуси</footer>
     </main>
   </div>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="static/js/mock-recommendations.js"></script>
   <script src="static/js/university-links.js"></script>
   <script src="static/js/api.js"></script>
   <script src="static/js/recommendations.js"></script>
 </body>
-
 </html>

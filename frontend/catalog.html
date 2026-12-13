@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ВУЗ-Аналитика | Вузы и баллы</title>
+  <link rel="stylesheet" href="static/css/style.css">
+  <link rel="stylesheet" href="static/css/admissions.css">
+</head>
+<body data-page="catalog">
+  <a class="skip-link" href="#content">К содержанию</a>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">ВУЗ<br>АНАЛИТИКА</div>
+      <nav class="nav" aria-label="Разделы сайта">
+        <a href="index.html">Главная</a>
+        <a href="catalog.html" class="active" aria-current="page">Вузы и баллы</a>
+        <a href="forecast.html">Прогноз</a>
+        <a href="recommendations.html">Рекомендации</a>
+        <a href="simulation.html">Моделирование</a>
+        <a href="https://docs.google.com/forms/d/e/1FAIpQLSf0kPORyCCDupVuDzdmvuKuWddl6kbFOCgZJ50XyfE42tGaxQ/viewform?usp=dialog" target="_blank" rel="noopener noreferrer" class="form-link">Опрос <span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="sidebar-footer" id="footerCount"></div>
+    </aside>
+    <main class="main" id="content">
+      <header class="header">
+        <div><h1>Вузы и <span>баллы</span></h1><p>Дневная форма в БГУ, БГУИР и БНТУ. Выберите специальность, чтобы сравнить баллы по годам и посмотреть источники.</p></div>
+        <div class="update-badge" id="period"></div>
+      </header>
+      <div class="demo-note" id="demoNote" hidden></div>
+      <div class="page-status" id="message" role="status">Загружаем данные…</div>
+      <div id="view" hidden>
+        <div class="filters catalog-filters">
+          <label>Вуз<select id="university"></select></label>
+          <label>Специальность<input id="search" type="search" placeholder="Название или ID"></label>
+          <button type="button" class="secondary-btn" id="reset">Сбросить</button>
+        </div>
+        <section id="detail" class="stats-block" aria-label="Динамика баллов"></section>
+        <div class="section-title">
+          <h2>Баллы по годам</h2>
+          <div class="tabs" role="group" aria-label="Вид конкурса">
+            <button type="button" aria-pressed="true" id="budget">Бюджет</button>
+            <button type="button" aria-pressed="false" id="paid">Платное</button>
+          </div>
+        </div>
+        <p id="coverage" class="explanation" aria-live="polite"></p>
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Проходные баллы">
+          <table class="heat"><thead><tr><th>Вуз и специальность</th><th>2023</th><th>2024</th><th>2025</th><th>2026</th><th>Справочник</th></tr></thead><tbody id="matrix"></tbody></table>
+        </div>
+        <p class="explanation">Год балла в исходном справочнике не указан. Для годовых сравнений и прогноза используем только опубликованные результаты. Прочерк означает, что подтверждённого проходного нет. Звёздочкой отмечен полупроходной балл. С ним зачислили только часть абитуриентов.</p>
+      </div>
+      <footer class="footer">ВУЗ-АНАЛИТИКА · Приёмная кампания Беларуси</footer>
+    </main>
+  </div>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/admissions.js"></script>
+</body>
+</html>

@@ -1,346 +1,222 @@
 package recommender
 
 import (
-	"log"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
 	"sort"
+	"strings"
 
 	"github.com/km/university-analytics/internal/models"
-	"github.com/km/university-analytics/internal/repository"
 )
 
-type Recommender struct {
-	repo *repository.Repository
+type Catalog interface {
+	GetSpecialtiesByDirection(context.Context, string) ([]models.Specialty, error)
+	GetCityCoordinates(context.Context, string) (float64, float64, error)
 }
 
-func NewRecommender(repo *repository.Repository) *Recommender {
-	return &Recommender{repo: repo}
+type Recommender struct {
+	repo Catalog
 }
+
+func NewRecommender(repo Catalog) *Recommender { return &Recommender{repo: repo} }
 
 type RecommendationResult struct {
-	UniversityName  string  `json:"university_name"`
-	UniversityCity  string  `json:"university_city"`
-	SpecialtyName   string  `json:"specialty_name"`
-	Direction       string  `json:"direction"`
-	MatchScore      float64 `json:"match_score"`
-	DistanceKm      float64 `json:"distance_km"`
-	PassScoreBudget int     `json:"pass_score_budget,omitempty"`
+	InCatalog       bool     `json:"in_catalog"`
+	LatestYear      *int     `json:"latest_year"`
+	LatestBudget    *float64 `json:"latest_budget"`
+	SpecialtyID     int      `json:"specialty_id"`
+	UniversityID    int      `json:"university_id"`
+	UniversityName  string   `json:"university_name"`
+	UniversityCity  string   `json:"university_city"`
+	SpecialtyName   string   `json:"specialty_name"`
+	Direction       string   `json:"direction"`
+	StudyFormat     string   `json:"study_format"`
+	DistanceKm      *float64 `json:"distance_km"`
+	HasDormitory    bool     `json:"has_dormitory"`
+	PassScoreBudget *int     `json:"pass_score_budget"`
+	PassScorePaid   *int     `json:"pass_score_paid"`
+	Funding         string   `json:"funding"`
+	Reasons         []string `json:"reasons"`
 }
 
-func (r *Recommender) GetRecommendationsByDirection(req models.RecommendRequest, direction string) ([]RecommendationResult, error) {
-	return r.getFilteredRecommendations(req, direction, true, true)
+type Result struct {
+	TotalScore      float64                `json:"total_score"`
+	Recommendations []RecommendationResult `json:"recommendations"`
+	Warnings        []string               `json:"warnings"`
 }
 
-func (r *Recommender) GetRecommendationsForAnswers(answers map[string]string, apiKey string, req models.RecommendRequest) ([]RecommendationResult, error) {
-	directions := DetermineDirection(answers, apiKey)
-	log.Printf("Determined directions: %v", directions)
-
-	if len(directions) == 0 {
-		directions = []string{"Backend"}
-	}
-
-	return r.getRecommendationsWithFallback(req, directions)
+func (r *Recommender) Recommend(ctx context.Context, req models.RecommendRequest) (Result, error) {
+	return r.RecommendAmong(ctx, req, nil)
 }
 
-func (r *Recommender) getRecommendationsWithFallback(req models.RecommendRequest, directions []string) ([]RecommendationResult, error) {
-	fallbackLevels := []struct {
-		name        string
-		useDistance bool
-		useDorm     bool
-		expandDir   bool
-	}{
-		{"Жёсткие фильтры", true, true, false},
-		{"Отключаем расстояние", false, true, false},
-		{"Отключаем общежитие", false, false, false},
-		{"Расширяем направления", false, false, true},
-		{"Только направление (без фильтров)", false, false, true},
-	}
-
-	var lastError error
-
-	for _, level := range fallbackLevels {
-		var allResults []RecommendationResult
-
-		searchDirs := directions
-		if level.expandDir && len(directions) == 1 {
-			searchDirs = r.expandDirections(directions[0])
-		}
-
-		for _, dir := range searchDirs {
-			results, err := r.getFilteredRecommendations(req, dir, level.useDistance, level.useDorm)
-			if err != nil {
-				lastError = err
-				continue
-			}
-			allResults = append(allResults, results...)
-		}
-
-		if len(allResults) > 0 {
-			finalResults := r.SortResults(allResults, req.City, req.AvgScore+req.AvgGrade*10)
-			if len(finalResults) > 0 {
-				log.Printf("Found %d recommendations at level: %s", len(finalResults), level.name)
-				return finalResults, nil
-			}
-		}
-	}
-
-	return nil, lastError
-}
-
-func (r *Recommender) getFilteredRecommendations(req models.RecommendRequest, direction string, useDistanceFilter, useDormFilter bool) ([]RecommendationResult, error) {
-	specialties, err := r.repo.GetSpecialtiesByDirection(direction)
+// RecommendAmong applies the analysis scope before ranking and the five-choice limit.
+func (r *Recommender) RecommendAmong(ctx context.Context, req models.RecommendRequest, allowed map[int]bool) (Result, error) {
+	res := Result{TotalScore: req.TotalScore(), Recommendations: []RecommendationResult{}, Warnings: []string{}}
+	specs, err := r.repo.GetSpecialtiesByDirection(ctx, req.Direction)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
-
-	var results []RecommendationResult
-
-	for _, spec := range specialties {
-		if spec.StudyFormat != "" && spec.StudyFormat != req.StudyFormat {
+	lat, lon, err := r.repo.GetCityCoordinates(ctx, req.City)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, err
+	}
+	known := err == nil && (lat != 0 || lon != 0)
+	if !known {
+		res.Warnings = append(res.Warnings, "Город не найден в справочнике. Без координат нельзя проверить ограничение по расстоянию.")
+	}
+	if req.Benefits != (models.Benefits{}) {
+		res.Warnings = append(res.Warnings, "Справочник отмечает только приём по медали. Право на льготы и условия зачисления уточните в приёмной комиссии.")
+	}
+	limit := 0.
+	if req.DistanceImportance >= 8 {
+		limit = 150
+	} else if req.DistanceImportance >= 6 {
+		limit = 300
+	}
+	for _, s := range specs {
+		if allowed != nil && !allowed[s.ID] {
 			continue
 		}
-
-		if useDormFilter && req.DormitoryImportance >= 8 && !spec.University.HasDormitory {
+		if req.Direction != s.Direction || req.StudyFormat != s.StudyFormat {
 			continue
 		}
-
-		passes, _ := r.checkPassScore(req, spec)
-		if !passes {
+		u := s.University
+		if req.DormitoryImportance >= 8 && !u.HasDormitory {
 			continue
 		}
-
-		distance := r.calculateDistance(req.City, spec.University.Lat, spec.University.Lon)
-
-		if useDistanceFilter && req.DistanceImportance >= 6 {
-			if req.DistanceImportance >= 8 && distance > 150 {
+		var km *float64
+		if known && (u.Lat != 0 || u.Lon != 0) {
+			d := haversine(lat, lon, u.Lat, u.Lon)
+			if limit > 0 && d > limit {
 				continue
 			}
-			if req.DistanceImportance >= 6 && distance > 300 {
-				continue
-			}
+			rounded := math.Round(d*10) / 10
+			km = &rounded
+		} else if limit > 0 {
+			continue
 		}
 
-		results = append(results, RecommendationResult{
-			UniversityName:  spec.University.Name,
-			UniversityCity:  spec.University.City,
-			SpecialtyName:   spec.Name,
-			Direction:       spec.Direction,
-			MatchScore:      float64(spec.PassScoreBudget),
-			DistanceKm:      distance,
-			PassScoreBudget: spec.PassScoreBudget,
-		})
+		funding, reason := fundingFor(req, s)
+		if funding == "" {
+			continue
+		}
+		result := RecommendationResult{
+			InCatalog: s.InCatalog, LatestYear: s.LatestYear, LatestBudget: s.LatestBudget,
+			SpecialtyID: s.ID, UniversityID: s.UniversityID, UniversityName: u.Name, UniversityCity: u.City,
+			SpecialtyName: s.Name, Direction: s.Direction, StudyFormat: s.StudyFormat, DistanceKm: km, HasDormitory: u.HasDormitory,
+			Funding: funding, Reasons: []string{"Совпадают направление и форма обучения.", reason},
+		}
+		if s.PassScoreBudget > 0 {
+			result.PassScoreBudget = &s.PassScoreBudget
+		}
+		if s.PassScorePaid != nil && *s.PassScorePaid > 0 {
+			result.PassScorePaid = s.PassScorePaid
+		}
+		if u.HasDormitory {
+			result.Reasons = append(result.Reasons, "У вуза есть общежитие.")
+		}
+		if limit > 0 {
+			result.Reasons = append(result.Reasons, fmt.Sprintf("Расстояние по прямой в пределах %.0f км.", limit))
+		}
+		res.Recommendations = append(res.Recommendations, result)
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].PassScoreBudget > results[j].PassScoreBudget
+	sort.Slice(res.Recommendations, func(i, j int) bool {
+		a, b := res.Recommendations[i], res.Recommendations[j]
+		if a.Funding != b.Funding {
+			return fundingRank(a.Funding) < fundingRank(b.Funding)
+		}
+		if req.DormitoryImportance >= 6 && a.HasDormitory != b.HasDormitory {
+			return a.HasDormitory
+		}
+		if req.DistanceImportance >= 6 && a.DistanceKm != nil && b.DistanceKm != nil && *a.DistanceKm != *b.DistanceKm {
+			return *a.DistanceKm < *b.DistanceKm
+		}
+		if threshold(a) != threshold(b) {
+			return threshold(a) > threshold(b)
+		}
+		return a.SpecialtyID < b.SpecialtyID
 	})
-
-	return results, nil
+	if len(res.Recommendations) > 5 {
+		res.Recommendations = res.Recommendations[:5]
+	}
+	if len(res.Recommendations) == 0 {
+		res.Warnings = append(res.Warnings, "В каталоге нет вариантов, которые соответствуют всем указанным условиям.")
+	}
+	return res, nil
 }
 
-func (r *Recommender) SortResults(results []RecommendationResult, userCity string, totalScore float64) []RecommendationResult {
-	var minskResults, regionalResults []RecommendationResult
-
-	for _, res := range results {
-		if res.UniversityCity == "Минск" {
-			minskResults = append(minskResults, res)
-		} else {
-			regionalResults = append(regionalResults, res)
-		}
+func fundingFor(req models.RecommendRequest, s models.Specialty) (string, string) {
+	if s.PassScoreBudget > 0 && req.TotalScore() >= float64(s.PassScoreBudget) {
+		return "budget", fmt.Sprintf("Ваш балл не ниже бюджетного порога из каталога (%d).", s.PassScoreBudget)
 	}
-
-	sort.Slice(minskResults, func(i, j int) bool {
-		return minskResults[i].PassScoreBudget > minskResults[j].PassScoreBudget
-	})
-
-	sort.Slice(regionalResults, func(i, j int) bool {
-		return regionalResults[i].PassScoreBudget > regionalResults[j].PassScoreBudget
-	})
-
-	var finalResults []RecommendationResult
-
-	if userCity == "Минск" && totalScore >= 330 {
-		finalResults = append(finalResults, minskResults...)
-		finalResults = append(finalResults, regionalResults...)
-	} else {
-		finalResults = append(finalResults, minskResults...)
-		finalResults = append(finalResults, regionalResults...)
+	if s.PassScoreBudget > 0 && s.MedalAdmission && (req.Benefits.GoldMedal || req.Benefits.SilverMedal) {
+		return "benefit", "Ваш балл ниже бюджетного порога. В каталоге отмечен возможный приём по медали, условия требуют проверки."
 	}
-
-	if len(finalResults) > 5 {
-		finalResults = finalResults[:5]
+	if req.BudgetImportance < 8 && s.PassScorePaid != nil && *s.PassScorePaid > 0 && req.TotalScore() >= float64(*s.PassScorePaid) {
+		return "paid", fmt.Sprintf("Ваш балл не ниже порога платного обучения из каталога (%d).", *s.PassScorePaid)
 	}
-
-	return finalResults
+	return "", ""
 }
-
-func (r *Recommender) expandDirections(direction string) []string {
-	expansionMap := map[string][]string{
-		"Mobile":      {"Frontend", "Backend"},
-		"Frontend":    {"Mobile", "Backend"},
-		"Backend":     {"DevOps", "DataScience"},
-		"DevOps":      {"Backend", "Embedded"},
-		"DataScience": {"Backend", "Embedded"},
-		"Embedded":    {"DevOps", "Backend"},
-	}
-
-	if expanded, ok := expansionMap[direction]; ok {
-		return append([]string{direction}, expanded...)
-	}
-	return []string{direction}
-}
-
-func (r *Recommender) checkPassScore(req models.RecommendRequest, spec models.Specialty) (bool, bool) {
-	totalScore := req.AvgScore + req.AvgGrade*10
-
-	if req.Benefits.RepublicanOlympiad {
-		return true, true
-	}
-
-	if req.Benefits.GoldMedal {
-		if totalScore >= float64(spec.PassScoreBudget) {
-			return true, false
-		}
-		if spec.MedalAdmission {
-			return true, true
-		}
-		return false, false
-	}
-
-	if req.Benefits.FirstSportsRank && req.BudgetImportance < 8 {
-		if spec.PassScorePaid != nil && *spec.PassScorePaid > 0 {
-			return true, true
-		}
-	}
-
-	if totalScore >= float64(spec.PassScoreBudget) {
-		return true, false
-	}
-
-	return false, false
-}
-
-func (r *Recommender) calculateDistance(userCity string, uniLat, uniLon float64) float64 {
-	cityLat, cityLon, err := r.repo.GetCityCoordinates(userCity)
-	if err != nil {
-		log.Printf("    ⚠️ City not found in DB: %s, distance=0", userCity)
+func fundingRank(funding string) int {
+	switch funding {
+	case "budget":
 		return 0
+	case "paid":
+		return 1
+	default:
+		return 2
 	}
-	return haversine(cityLat, cityLon, uniLat, uniLon)
+}
+func threshold(option RecommendationResult) int {
+	if option.Funding == "paid" {
+		return *option.PassScorePaid
+	}
+	return *option.PassScoreBudget
 }
 
 func haversine(lat1, lon1, lat2, lon2 float64) float64 {
-	const R = 6371.0
-	lat1Rad := lat1 * 3.141592653589793 / 180
-	lon1Rad := lon1 * 3.141592653589793 / 180
-	lat2Rad := lat2 * 3.141592653589793 / 180
-	lon2Rad := lon2 * 3.141592653589793 / 180
-
-	dLat := lat2Rad - lat1Rad
-	dLon := lon2Rad - lon1Rad
-
-	a := sin(dLat/2)*sin(dLat/2) + cos(lat1Rad)*cos(lat2Rad)*sin(dLon/2)*sin(dLon/2)
-	c := 2 * atan2(sqrt(a), sqrt(1-a))
-
-	return R * c
+	const rad = math.Pi / 180
+	a := math.Pow(math.Sin((lat2-lat1)*rad/2), 2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Pow(math.Sin((lon2-lon1)*rad/2), 2)
+	return 2 * 6371 * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
-// Вспомогательные математические функции
-func sin(x float64) float64 {
-	return sinImpl(x)
+// WithCache scopes catalogue lookups to one sequential group calculation.
+// The server-wide recommender never holds participant data.
+func (r *Recommender) WithCache() *Recommender {
+	return NewRecommender(&catalogCache{Catalog: r.repo, specs: make(map[string][]models.Specialty), cities: make(map[string]coordinates)})
 }
 
-func cos(x float64) float64 {
-	return cosImpl(x)
+type coordinates struct {
+	lat, lon float64
+	err      error
+}
+type catalogCache struct {
+	Catalog
+	specs  map[string][]models.Specialty
+	cities map[string]coordinates
 }
 
-func atan2(y, x float64) float64 {
-	return atan2Impl(y, x)
-}
-
-func sqrt(x float64) float64 {
-	return sqrtImpl(x)
-}
-
-func sinImpl(x float64) float64 {
-	return sinApprox(x)
-}
-
-func cosImpl(x float64) float64 {
-	return cosApprox(x)
-}
-
-func atan2Impl(y, x float64) float64 {
-	return atan2Approx(y, x)
-}
-
-func sqrtImpl(x float64) float64 {
-	return sqrtApprox(x)
-}
-
-func sinApprox(x float64) float64 {
-	for x > 3.141592653589793*2 {
-		x -= 3.141592653589793 * 2
+func (c *catalogCache) GetSpecialtiesByDirection(ctx context.Context, d string) ([]models.Specialty, error) {
+	if list, ok := c.specs[d]; ok {
+		return list, nil
 	}
-	for x < 0 {
-		x += 3.141592653589793 * 2
+	list, err := c.Catalog.GetSpecialtiesByDirection(ctx, d)
+	if err == nil {
+		c.specs[d] = list
 	}
-	result := x
-	term := x
-	for i := 1; i < 10; i++ {
-		term *= -x * x / float64((2*i)*(2*i+1))
-		result += term
-	}
-	return result
+	return list, err
 }
-
-func cosApprox(x float64) float64 {
-	for x > 3.141592653589793*2 {
-		x -= 3.141592653589793 * 2
+func (c *catalogCache) GetCityCoordinates(ctx context.Context, name string) (float64, float64, error) {
+	key := strings.ToLower(name)
+	if v, ok := c.cities[key]; ok {
+		return v.lat, v.lon, v.err
 	}
-	for x < 0 {
-		x += 3.141592653589793 * 2
+	lat, lon, err := c.Catalog.GetCityCoordinates(ctx, name)
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		c.cities[key] = coordinates{lat, lon, err}
 	}
-	result := 1.0
-	term := 1.0
-	for i := 1; i < 10; i++ {
-		term *= -x * x / float64((2*i-1)*2*i)
-		result += term
-	}
-	return result
-}
-
-func atan2Approx(y, x float64) float64 {
-	if x == 0 {
-		if y > 0 {
-			return 3.141592653589793 / 2
-		}
-		if y < 0 {
-			return -3.141592653589793 / 2
-		}
-		return 0
-	}
-	angle := atanApprox(y / x)
-	if x < 0 {
-		if y >= 0 {
-			angle += 3.141592653589793
-		} else {
-			angle -= 3.141592653589793
-		}
-	}
-	return angle
-}
-
-func atanApprox(x float64) float64 {
-	return x - x*x*x/3 + x*x*x*x*x/5 - x*x*x*x*x*x*x/7
-}
-
-func sqrtApprox(x float64) float64 {
-	if x <= 0 {
-		return 0
-	}
-	guess := x / 2
-	for i := 0; i < 10; i++ {
-		guess = (guess + x/guess) / 2
-	}
-	return guess
+	return lat, lon, err
 }

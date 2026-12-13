@@ -1,0 +1,51 @@
+name: Verify admissions
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: local-ci
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test models and database operations
+        env:
+          UNIVERSITY_TEST_POSTGRES_PASSWORD: local-ci
+          UNIVERSITY_TEST_POSTGRES_PORT: "5432"
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          python3 data/admissions/generate_rt.py
+          git diff --exit-code -- data/admissions/rt_2026_synthetic.csv
+      - name: Check initial data and UI
+        run: |
+          npm install --no-save --no-package-lock playwright-core@1.66.0
+          node node_modules/playwright-core/cli.js install --with-deps chromium
+          docker compose up --build -d --wait
+          docker compose exec -T -w /data/admissions db psql -U postgres -d university_local -f import.sql
+          docker compose exec -T -w /data/admissions db psql -U postgres -d university_local -1 -f samples.sql
+          node tests/app.cjs
+      - name: Check private surveys and persistence on the same volume
+        env:
+          WEB_PORT: "8080"
+        run: |
+          export WEBHOOK_SECRET=$(openssl rand -hex 32)
+          docker compose up -d --wait
+          node tests/webhook.cjs
+          docker compose down
+          docker compose up -d --wait
+          node tests/webhook.cjs --after-restart

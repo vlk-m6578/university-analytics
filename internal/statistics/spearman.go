@@ -6,6 +6,7 @@ import (
 )
 
 type SpearmanResult struct {
+	Availability
 	VariableX   string  `json:"variable_x"`
 	VariableY   string  `json:"variable_y"`
 	Rho         float64 `json:"rho"`
@@ -20,28 +21,25 @@ func SpearmanBudgetImportance(responses []map[string]string) *SpearmanResult {
 	var x, y []float64
 
 	for _, resp := range responses {
-		avgScore := float64(ParseAvgScore(resp["Введите сумму баллов ЦТ и ЦЭ (0-300):"]))
-		importance := float64(ParseScore(resp["Насколько для Вас важно поступление на бюджетную форму обучения?"]))
-
-		if avgScore > 0 && importance > 0 {
-			x = append(x, avgScore)
-			y = append(y, importance)
+		score, ok := ParseExamScore(resp[scoreKey])
+		importance := ParseScore(resp[budgetImportanceKey])
+		if ok && importance > 0 {
+			x = append(x, float64(score))
+			y = append(y, float64(importance))
 		}
 	}
-
+	result := &SpearmanResult{
+		VariableX: "Сумма баллов (ЦТ/ЦЭ)", VariableY: "Важность бюджетного места",
+		Count: len(x), PValue: 1, Strength: "недостаточно данных", Direction: "нет",
+	}
 	if len(x) < 3 {
-		return &SpearmanResult{
-			VariableX:   "Сумма баллов (ЦТ/ЦЭ)",
-			VariableY:   "Важность бюджетного места",
-			Rho:         0,
-			PValue:      1,
-			Significant: false,
-			Strength:    "недостаточно данных",
-			Direction:   "нет",
-			Count:       len(x),
-		}
+		result.Reason = "Для корреляции нужны хотя бы три пары наблюдений."
+		return result
 	}
-
+	if StdDev(x) == 0 || StdDev(y) == 0 {
+		result.Reason = noVariation
+		return result
+	}
 	rho := spearmanCorrelation(x, y)
 	pValue := spearmanPValue(rho, len(x))
 
@@ -63,18 +61,14 @@ func SpearmanBudgetImportance(responses []map[string]string) *SpearmanResult {
 		direction = "negative"
 	}
 
-	return &SpearmanResult{
-		VariableX:   "Сумма баллов (ЦТ/ЦЭ)",
-		VariableY:   "Важность бюджетного места",
-		Rho:         rho,
-		PValue:      pValue,
-		Significant: pValue < 0.05,
-		Strength:    strength,
-		Direction:   direction,
-		Count:       len(x),
-	}
+	result.Available = true
+	result.Rho, result.PValue, result.Significant = rho, pValue, pValue < alpha
+	result.Strength, result.Direction = strength, direction
+	return result
 }
 
+// With tied observations Spearman's rho is Pearson's correlation of midranks.
+// The shortcut based on squared rank differences assumes all ranks are unique.
 func spearmanCorrelation(x, y []float64) float64 {
 	n := len(x)
 	if n != len(y) || n < 2 {
@@ -84,21 +78,18 @@ func spearmanCorrelation(x, y []float64) float64 {
 	rankX := ranks(x)
 	rankY := ranks(y)
 
-	var dSum float64
-	for i := 0; i < n; i++ {
-		d := rankX[i] - rankY[i]
-		dSum += d * d
+	center := float64(n+1) / 2
+	var xy, xx, yy float64
+	for i := range rankX {
+		a, b := rankX[i]-center, rankY[i]-center
+		xy += a * b
+		xx += a * a
+		yy += b * b
 	}
-
-	rho := 1 - (6*dSum)/(float64(n)*(float64(n)*float64(n)-1))
-
-	if rho > 1 {
-		rho = 1
+	if xx == 0 || yy == 0 {
+		return 0
 	}
-	if rho < -1 {
-		rho = -1
-	}
-	return rho
+	return math.Max(-1, math.Min(1, xy/math.Sqrt(xx*yy)))
 }
 
 func ranks(values []float64) []float64 {
@@ -137,27 +128,10 @@ func spearmanPValue(rho float64, n int) float64 {
 	if n < 3 {
 		return 1
 	}
-	t := rho * math.Sqrt(float64(n-2)) / math.Sqrt(1-rho*rho)
-	pValue := 2 * (1 - tDistributionCDF(t, float64(n-2)))
-	if pValue > 1 {
-		pValue = 1
+	// Two-sided Student t approximation, using the F(1,n-2) upper tail.
+	if math.Abs(rho) >= 1 {
+		return 0
 	}
-	if pValue < 0 {
-		pValue = 0
-	}
-	return pValue
-}
-
-func tDistributionCDF(t, df float64) float64 {
-	absT := math.Abs(t)
-	if absT > 2.5 {
-		return 0.99
-	}
-	if absT > 2.0 {
-		return 0.95
-	}
-	if absT > 1.5 {
-		return 0.9
-	}
-	return 0.7
+	df := float64(n - 2)
+	return fUpperP(rho*rho*df/(1-rho*rho), 1, df)
 }
