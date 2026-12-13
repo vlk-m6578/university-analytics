@@ -1,4 +1,9 @@
-TRUNCATE TABLE form_responses RESTART IDENTITY CASCADE;
+DO $$ BEGIN
+    IF current_database() <> 'university_local' OR EXISTS (SELECT 1 FROM form_responses) THEN
+        RAISE EXCEPTION 'Demo surveys require an empty university_local';
+    END IF;
+END $$;
+SELECT setseed(0.42);
 
 DO $$
 DECLARE
@@ -138,14 +143,15 @@ BEGIN
         END IF;
         
         -- Вставка
-        INSERT INTO form_responses (timestamp, raw_data) VALUES (
-            NOW() - (random() * interval '30 days'),
+        INSERT INTO form_responses (event_key, timestamp, raw_data) VALUES (
+            'sample:2026:' || i,
+            timestamptz '2026-07-01 12:00+03' - (random() * interval '30 days'),
             jsonb_build_object(
                 'Ваш возраст?', random_age::TEXT,
                 'Ваш пол?', random_gender,
                 'В каком городе Вы живёте?', random_city,
                 'Введите сумму баллов ЦТ и ЦЭ (0-300):', random_score::TEXT,
-                'Введите средний балл аттестата:', random_grade::TEXT,
+                'Введите средний балл аттестата:', round(random_grade, 1)::TEXT,
                 'Насколько для Вас важно поступление на бюджетную форму обучения?', random_budget_importance::TEXT,
                 'Насколько для Вас важно наличие общежития?', random_dormitory_importance::TEXT,
                 'Насколько для Вас важна близость ВУЗа к дому?', random_distance_importance::TEXT,

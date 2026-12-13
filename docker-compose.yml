@@ -1,41 +1,56 @@
+name: university-analytics-local
+
 services:
-  postgres:
+  db:
     image: postgres:15-alpine
-    container_name: university-db
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: mysecretpassword
-      POSTGRES_DB: university_db
-    ports:
-      - "5432:5432"
+      POSTGRES_DB: university_local
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-university-local}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
+      - db_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./generate_test_data.sql:/generate_test_data.sql:ro
+      - ./migrations:/migrations:ro
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "university_local"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [private]
 
-  backend:
+  api:
     build: .
-    container_name: university-backend
-    ports:
-      - "8080:8080"
+    environment:
+      DB_HOST: db
+      DB_NAME: university_local
+      DB_PASSWORD: ${DB_PASSWORD:-university-local}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     depends_on:
-      - postgres
-    environment:
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_USER: postgres
-      DB_PASSWORD: mysecretpassword
-      DB_NAME: university_db
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [private]
 
-  ngrok:
-    image: ngrok/ngrok:latest
-    container_name: university-ngrok
-    restart: unless-stopped
-    command: http backend:8080
+  web:
+    image: nginx:stable-alpine
     ports:
-      - "4040:4040"
-    environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [default, private]
+
+networks:
+  private:
+    internal: true
 
 volumes:
-  postgres_data:
+  db_data:
