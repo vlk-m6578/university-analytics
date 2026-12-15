@@ -222,7 +222,7 @@ func (h *Handler) GetCohort(w http.ResponseWriter, r *http.Request) {
 	}
 	cache := h.Recommender.WithCache()
 	var group []prediction.Student
-	var total, invalid, missing, noMatches int
+	var total, invalid, missing, noMatches, withRT int
 	for _, row := range rows {
 		req, err := models.ParseSurvey(row)
 		format := req.StudyFormat
@@ -238,7 +238,8 @@ func (h *Handler) GetCohort(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		id, _ := strconv.Atoi(row["_id"])
-		st := prediction.Student{ID: id, Score: min(400, max(0, req.TotalScore()+float64(o.Delta)))}
+		usedRT := req.HasRT() && o.Weight > 0
+		st := prediction.Student{ID: id, Score: min(400, max(0, req.ScoreWithRT(o.Weight)+float64(o.Delta)))}
 		var ids []int
 		if o.Scope == "recommended" {
 			result, err := cache.RecommendAmong(r.Context(), req, allowed)
@@ -268,11 +269,15 @@ func (h *Handler) GetCohort(w http.ResponseWriter, r *http.Request) {
 			missing++
 		default:
 			group = append(group, st)
+			if usedRT {
+				withRT++
+			}
 		}
 	}
 	respond(w, 200, map[string]any{
 		"total": total, "invalid": invalid, "no_matches": noMatches, "missing_threshold": missing,
 		"options": o, "forecast": prediction.ForecastEnrollment(group, prediction.DefaultStudentSigma),
+		"student_rt": map[string]any{"used": withRT, "synthetic": h.Cfg.Demo},
 	})
 }
 

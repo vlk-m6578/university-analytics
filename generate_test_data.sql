@@ -5,6 +5,12 @@ DO $$ BEGIN
 END $$;
 SELECT setseed(0.42);
 
+-- Детерминированное равномерное число в (0, 1) по ключу, не затрагивает random().
+CREATE FUNCTION pg_temp.hu(k text) RETURNS double precision
+LANGUAGE sql IMMUTABLE AS $f$
+    SELECT (('x' || substr(md5('score26:' || k), 1, 8))::bit(32)::bigint + 0.5) / 4294967296.0
+$f$;
+
 DO $$
 DECLARE
     i INTEGER;
@@ -12,6 +18,17 @@ DECLARE
     random_gender TEXT;
     random_city TEXT;
     random_score INTEGER;
+    score_seg DOUBLE PRECISION;
+    score_a DOUBLE PRECISION;
+    score_b DOUBLE PRECISION;
+    score_z DOUBLE PRECISION;
+    rt_form DOUBLE PRECISION;
+    pool_n INTEGER;
+    target_thr INTEGER;
+    target_total DOUBLE PRECISION;
+    grade10 DOUBLE PRECISION;
+    rt1_score INTEGER;
+    rt2_score INTEGER;
     random_grade DECIMAL;
     random_budget_importance INTEGER;
     random_dormitory_importance INTEGER;
@@ -46,9 +63,10 @@ BEGIN
             END CASE;
         END IF;
         
-        -- Баллы (180-300)
-        random_score := 180 + floor(random() * 121);
-        
+        -- Балл ЦТ и ЦЭ считается ниже, когда известны направление и аттестат.
+        -- random() вызывается один раз, как раньше, чтобы остальные поля не сдвинулись.
+        PERFORM random();
+
         -- Аттестат (6.0-10.0)
         random_grade := 6.0 + (random() * 4.0);
         
@@ -142,6 +160,54 @@ BEGIN
             random_benefits := 'У меня нет льгот';
         END IF;
         
+        -- Баллы привязаны к проходным баллам специальностей выбранного направления:
+        -- кто-то еле набирает порог, кто-то проходит с большим запасом, кто-то не добирает.
+        -- Всё считается через md5, поток random() не меняется.
+        SELECT count(*) INTO pool_n FROM specialties
+         WHERE direction = random_direction AND study_format = 'fulltime' AND pass_score_budget > 0;
+        target_thr := NULL;
+        IF pool_n > 0 THEN
+            SELECT pass_score_budget INTO target_thr FROM specialties
+             WHERE direction = random_direction AND study_format = 'fulltime' AND pass_score_budget > 0
+             ORDER BY id OFFSET floor(pg_temp.hu('t:' || i || ':pick') * pool_n)::INTEGER LIMIT 1;
+        END IF;
+        grade10 := round(random_grade, 1)::DOUBLE PRECISION * 10;
+        score_seg := pg_temp.hu(i || ':seg');
+        score_a   := pg_temp.hu(i || ':a');
+        score_b   := pg_temp.hu(i || ':b');
+        score_z   := sqrt(-2 * ln(score_a)) * cos(2 * pi() * score_b);
+        IF target_thr IS NULL THEN
+            target_total := 300 + 40 * score_z;
+        ELSIF score_seg < 0.12 THEN
+            target_total := target_thr - (40 + score_a * 70);   -- сильно не добирают
+        ELSIF score_seg < 0.30 THEN
+            target_total := target_thr - (1 + score_a * 14);    -- чуть не добирают
+        ELSIF score_seg < 0.55 THEN
+            target_total := target_thr + score_a * 8;           -- еле набирают порог
+        ELSIF score_seg < 0.80 THEN
+            target_total := target_thr + 8 + score_a * 27;      -- проходят с запасом
+        ELSE
+            target_total := target_thr + 35 + score_a * 55;     -- сильные, с большим запасом
+        END IF;
+        random_score := greatest(0, least(300, round(target_total - grade10)));
+
+        -- РТ-1 и РТ-2 студента (синтетика, шкала 0-300, как у суммы ЦТ и ЦЭ).
+        -- Общая для двух этапов подготовка + свой шум на каждом этапе,
+        -- РТ-1 в среднем ниже РТ-2, у части студентов случайные срывы или взлёты.
+        rt_form := sqrt(-2 * ln(pg_temp.hu('rt:' || i || ':fa'))) * cos(2 * pi() * pg_temp.hu('rt:' || i || ':fb')) * 14;
+        rt1_score := round(random_score - 16 + rt_form
+            + sqrt(-2 * ln(pg_temp.hu('rt:' || i || ':1a'))) * cos(2 * pi() * pg_temp.hu('rt:' || i || ':1b')) * 16
+            + CASE WHEN pg_temp.hu('rt:' || i || ':1o') < 0.10
+                   THEN (CASE WHEN pg_temp.hu('rt:' || i || ':1d') < 0.5 THEN -1 ELSE 1 END) * (30 + pg_temp.hu('rt:' || i || ':1m') * 40)
+                   ELSE 0 END);
+        rt2_score := round(random_score - 7 + rt_form
+            + sqrt(-2 * ln(pg_temp.hu('rt:' || i || ':2a'))) * cos(2 * pi() * pg_temp.hu('rt:' || i || ':2b')) * 11
+            + CASE WHEN pg_temp.hu('rt:' || i || ':2o') < 0.10
+                   THEN (CASE WHEN pg_temp.hu('rt:' || i || ':2d') < 0.5 THEN -1 ELSE 1 END) * (30 + pg_temp.hu('rt:' || i || ':2m') * 40)
+                   ELSE 0 END);
+        rt1_score := greatest(0, least(300, rt1_score));
+        rt2_score := greatest(0, least(300, rt2_score));
+
         -- Вставка
         INSERT INTO form_responses (event_key, timestamp, raw_data) VALUES (
             'sample:2026:' || i,
@@ -151,6 +217,8 @@ BEGIN
                 'Ваш пол?', random_gender,
                 'В каком городе Вы живёте?', random_city,
                 'Введите сумму баллов ЦТ и ЦЭ (0-300):', random_score::TEXT,
+                'РТ-1 (сумма баллов, 0-300):', rt1_score::TEXT,
+                'РТ-2 (сумма баллов, 0-300):', rt2_score::TEXT,
                 'Введите средний балл аттестата:', round(random_grade, 1)::TEXT,
                 'Насколько для Вас важно поступление на бюджетную форму обучения?', random_budget_importance::TEXT,
                 'Насколько для Вас важно наличие общежития?', random_dormitory_importance::TEXT,

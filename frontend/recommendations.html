@@ -29,7 +29,7 @@
         </div>
         <a href="catalog.html">Открыть каталог →</a>
       </header>
-      <div class="demo-note" id="demoNote" hidden></div>
+      <!-- <div class="demo-note" id="demoNote" hidden></div> -->
       <noscript>Для работы с данными включите JavaScript в браузере.</noscript>
       <div id="configStatus" class="page-status" role="status">Загружаем настройки…</div>
       <button id="retryConfig" class="btn" hidden>Повторить</button>
@@ -56,7 +56,7 @@
             <label>Средний балл аттестата, 0–10
               <input name="avg_grade" type="number" min="0" max="10" step="any" placeholder="Например, 8,5" required>
             </label>
-            <div class="total-score">Итого из 400<output id="scorePreview">—</output></div>
+            <div class="total-score">Итого из 400<output id="scorePreview">-</output></div>
             <label>ИТ-направление
               <select name="direction" required>
                 <option value="">Выберите направление</option>
@@ -85,7 +85,7 @@
           </div>
           <fieldset>
             <legend>Что важно при выборе</legend>
-            <p class="explanation">1 — неважно, 10 — обязательно. При оценке от 8 учитываются только варианты с бюджетом или общежитием по выбранному критерию. Для близости к дому 6–7 означает до 300 км, 8–10 — до 150 км.</p>
+            <p class="explanation">1 - неважно, 10 - обязательно. При оценке от 8 учитываются только варианты с бюджетом или общежитием по выбранному критерию. Для близости к дому 6-7 означает до 300 км, 8-10 - до 150 км.</p>
             <div class="field-grid">
               <label>Бюджетное место
                 <span class="importance"><input name="budget_importance" type="range" min="1" max="10" value="5"><span class="importance-value" aria-hidden="true">5</span></span>

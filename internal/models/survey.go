@@ -96,6 +96,38 @@ func NormalizeDirection(s string) string {
 
 func (r RecommendRequest) TotalScore() float64 { return r.AvgScore + r.AvgGrade*10 }
 
+// Optional per-student RT results (sum of three exams, 0-300, same scale as ЦТ+ЦЭ).
+// Demo rows carry them as synthetic data. Real Google Forms rows do not have them.
+const (
+	RT1Field = "РТ-1 (сумма баллов, 0-300):"
+	RT2Field = "РТ-2 (сумма баллов, 0-300):"
+)
+
+// HasRT reports whether both RT stages are known for the student.
+func (r RecommendRequest) HasRT() bool { return r.RT1 != nil && r.RT2 != nil }
+
+// ScoreWithRT mixes the declared exam sum with the mean of RT-1 and RT-2 using
+// the same weight as the program thresholds. Without both stages or with a zero
+// weight it equals TotalScore.
+func (r RecommendRequest) ScoreWithRT(weight float64) float64 {
+	if !r.HasRT() || !(weight > 0) {
+		return r.TotalScore()
+	}
+	weight = math.Min(weight, 1)
+	exam := (1-weight)*r.AvgScore + weight*(*r.RT1+*r.RT2)/2
+	return exam + r.AvgGrade*10
+}
+
+// parseOptionalExam returns nil for a missing or invalid value instead of rejecting the survey.
+func parseOptionalExam(s string) *float64 {
+	score, ok := ParseExamScore(s)
+	if !ok {
+		return nil
+	}
+	v := float64(score)
+	return &v
+}
+
 // ParseExamScore accepts the integral sum of three exams, including zero.
 func ParseExamScore(s string) (int, bool) {
 	s = strings.TrimSpace(s)
@@ -146,6 +178,7 @@ func ParseSurvey(answers map[string]string) (RecommendRequest, error) {
 		return r, errors.New("Укажите город проживания")
 	}
 	r.Age, r.Gender = get("age"), get("gender")
+	r.RT1, r.RT2 = parseOptionalExam(a[RT1Field]), parseOptionalExam(a[RT2Field])
 	for key, dst := range map[string]*int{"budget_importance": &r.BudgetImportance, "dormitory_importance": &r.DormitoryImportance, "distance_importance": &r.DistanceImportance} {
 		v := get(key)
 		*dst = 5

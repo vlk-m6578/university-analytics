@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const { escape: esc, number: fmt } = UI;
 const years = [2023, 2024, 2025, 2026];
 const isForecast = document.body.dataset.page === 'forecast';
-const score = n => Number.isFinite(n) ? fmt(n, Number.isInteger(n) ? 0 : 1) : '—';
+const score = n => Number.isFinite(n) ? fmt(n, Number.isInteger(n) ? 0 : 1) : '-';
 const signed = n => (n >= .05 ? '+' : '') + score(n);
 const byYear = (item, year) => item.results.find(r => r.year === year);
 const option = (v, name) => '<option value="' + esc(v) + '">' + esc(name) + '</option>';
@@ -107,18 +107,17 @@ function catalogDetail(s) {
   const delta = facts.length >= 2 ? facts.at(-1).score - facts[0].score : null;
   const sources = s.results.map(r => `<li><strong>${r.year}</strong><div>
     ${sourceLink(r.source_url, r.source_name)} ${sourceNote(r.note)}
-    ${r.partial_score != null ? ' Полупроходной — '+score(r.partial_score)+'.' : ''}
+    ${r.partial_score != null ? ' Полупроходной - '+score(r.partial_score)+'.' : ''}
     ${r.paid_url ? '<br>'+sourceLink(r.paid_url, 'Платное · ' + (r.paid_name || 'Источник'))+' '+sourceNote(r.paid_note) : ''}
-    ${r.paid_partial_score != null ? ' Полупроходной на платное — '+score(r.paid_partial_score)+'.' : ''}
+    ${r.paid_partial_score != null ? ' Полупроходной на платное - '+score(r.paid_partial_score)+'.' : ''}
     </div></li>`).join('');
   $('detail').innerHTML = `<h2>${esc(s.university)} · ${esc(s.name)}</h2>
     <div class="duo">${graph}<div class="facts">
       <div class="kicker">${esc(s.direction)} · № ${s.id}</div>
-      ${delta != null ? `<strong class="big">${signed(delta)}</strong><p>Изменение бюджетного порога в баллах с ${facts[0].year} по ${facts.at(-1).year} год</p>` : '<p>Для сравнения нужно хотя бы два года с проходным на бюджет.</p>'}
+      ${delta != null ? `<strong class="big">${signed(delta)}</strong><p>Изменение порога в баллах с ${facts[0].year} по ${facts.at(-1).year} год</p>` : '<p>Для сравнения нужно хотя бы два года с проходным на бюджет.</p>'}
       <p class="muted">Справочник без года · бюджет ${score(s.catalog_budget)}, платное ${score(s.catalog_paid)}</p>
       ${facts.length ? `<a class="btn" href="forecast.html?id=${s.id}">Посмотреть прогноз →</a>` : ''}
     </div></div>
-    ${sources ? `<details><summary>Источники и оговорки по годам</summary><ul class="sources">${sources}</ul></details>` : ''}
     `;
 }
 function filterCatalog() {
@@ -134,7 +133,7 @@ function filterCatalog() {
   const full = results.filter(r => r[field] != null).length;
   const tied = results.filter(r => r[field] == null && r[partialField] != null).length;
   const current = matches.find(s => s.id === chosen) || matches[0];
-  $('coverage').textContent = `Специальностей — ${matches.length} из ${catalog.length}. Проходных — ${full}, только полупроходных — ${tied}. Звёздочкой отмечен полупроходной балл. Чем темнее ячейка, тем выше балл.`;
+  $('coverage').textContent = `Специальностей ${matches.length} из ${catalog.length}. Проходных ${full}, только полупроходных ${tied}.`;
   $('matrix').innerHTML = matches.map(s => {
     const cells = years.map(year => {
       const r = byYear(s,year);
@@ -143,7 +142,7 @@ function filterCatalog() {
       if (n == null && partial != null) {
         return `<td class="tie-score" title="Полупроходной балл. Зачислена только часть абитуриентов" aria-label="Полупроходной балл ${score(partial)}">${score(partial)}*</td>`;
       }
-      if (n == null) return `<td title="${esc(note || 'Нет подтверждённого проходного')}">—</td>`;
+      if (n == null) return `<td title="${esc(note || 'Нет подтверждённого проходного')}">-</td>`;
       const bg = n ? ` style="background:rgba(43,96,84,${Math.max(.05,(n-100)/1000)})"` : '';
       return `<td${bg}>${score(n)}${partial ? `<small title="Полупроходной балл"> ${partial}*</small>` : ''}</td>`;
     }).join('');
@@ -153,8 +152,8 @@ function filterCatalog() {
   catalogDetail(current);
 }
 function initCatalog() {
-  $('period').textContent = '2023 — 2026';
-  $('footerCount').textContent = `Вузов — ${universities.length || unique(catalog).length} · Специальностей — ${catalog.length}`;
+  $('period').textContent = '2023 - 2026';
+  $('footerCount').textContent = `Вузов - ${universities.length || unique(catalog).length} · Специальностей - ${catalog.length}`;
   $('search').oninput = $('university').onchange = filterCatalog;
   $('reset').onclick = () => {
     $('university').value = $('search').value = '';
@@ -192,23 +191,19 @@ function forecastDetail() {
     {label:'Факт',color:'var(--accent-2)',points:dates.map(d=>byYear(s,d)?.pass_score), ties:dates.map(d=>byYear(s,d)?.partial_score)},
     {label:'Прогноз',color:'var(--accent)',points:dates.map(d=>d===year?p.predicted:null)}
   ],[p.low,p.high]);
-  const rt = p.used_rt ? `РТ-1 и РТ-2${p.synthetic_rt?' (синтетические)':''} — ${score(s.rt1)} и ${score(s.rt2)}. Среднее — ${fmt(p.rt_average,2)}. Вес среднего — ${$('weight').value}%.` :
+  const rt = p.used_rt ? `РТ-1 и РТ-2${p.synthetic_rt?'':''} : ${score(s.rt1)} и ${score(s.rt2)}. Среднее = ${fmt(p.rt_average,2)}. Вес среднего ${$('weight').value}%.` :
     Number($('weight').value) === 0 ? 'РТ отключены.' : 'Нет пары РТ за этот год. Расчёт только по истории.';
   $('detail').innerHTML = `<h2>${esc(s.university)} · ${esc(s.name)}</h2>
     <div class="duo">${graph}<div class="facts">
       <div class="kicker">Прогноз на ${year} год</div>
       <strong class="big">${fmt(p.predicted)}</strong>
       <p>80% сценариев от ${score(p.low)} до ${score(p.high)} баллов</p>
-      <p>${actual!=null ? `Факт — <b>${score(actual)}</b> · Ошибка — ${signed(p.predicted-actual)}` : tie!=null ? `Известен полупроходной балл — <b>${score(tie)}*</b>` : 'Проходной за этот год неизвестен.'}</p>
-      <a href="catalog.html?id=${chosen}">История и источники ↗</a>
+      <p>${actual!=null ? `Факт <b>${score(actual)}</b> · Ошибка ${signed(p.predicted-actual)}` : tie!=null ? `Известен полупроходной балл - <b>${score(tie)}*</b>` : 'Проходной за этот год неизвестен.'}</p>
     </div></div>
-    <p class="model-text">До ${year} года учтено наблюдений — ${p.years_used}, последнее в ${p.last_year} году. Базовый прогноз — ${fmt(p.baseline)}. ${rt}
+    <p class="model-text">До ${year} года учтено наблюдений ${p.years_used}, последнее в ${p.last_year} году. Базовый прогноз ${fmt(p.baseline)}. ${rt}
     ${s.results.some(r=>r.partial_score!=null && r.year<=year) ? 'Полупроходные баллы отмечены отдельно и не входят в расчёт.' : ''}
     ${p.years_used===1?'<b>Одно наблюдение даёт лишь приблизительный ориентир.</b>':''}</p>
-    <details><summary>Как получен прогноз</summary>
-      <p>Для простого среднего все годы равнозначны. В исходной модели наблюдения получают веса 1, 2, 3 и далее по порядку. Начиная с трёх точек к среднему прибавляется половина линейного тренда с поправкой на расстояние до выбранного года. В третьем варианте берём последний известный балл.</p>
-      <p>При наличии двух РТ берём среднее двух этапов с заданным весом, оставшуюся часть даёт исторический прогноз. Результат ограничен 400 баллами. Интервал на графике показывает разброс сценариев. Точность проверяем отдельно по истории без РТ.</p>
-    </details>`;
+    `;
 }
 function programOptions() {
   const available = predictions.filter(p => !$('university').value || p.university_id === Number($('university').value))
@@ -224,7 +219,6 @@ function programOptions() {
 }
 const methods = [['model','С трендом'],['plain_mean','Среднее'],['naive_last_year','Последний балл']];
 function backtest(result) {
-  $('checkNote').textContent = 'Для каждого года берём только предыдущие наблюдения. Сравнение без РТ. Чем меньше средняя абсолютная ошибка (MAE), тем точнее прогноз.';
   if (!result.overall) {
     $('errors').textContent = 'Нет пар «прогноз и факт» для этой выборки.';
     return;
@@ -243,10 +237,9 @@ function backtest(result) {
   }).join('');
   $('errors').innerHTML = `<h3>Средняя ошибка в баллах</h3>
     <div class="table-scroll"><table class="error-grid">${head}<tbody>${body}</tbody></table></div>
-    <p class="muted">Зелёным отмечена наименьшая ошибка в каждой строке. Последняя строка учитывает все доступные пары по выбранному вузу или всем вузам.</p>
+    <p class="muted">Последняя строка учитывает все доступные пары по выбранному вузу или всем вузам.</p>
     <details><summary>Другие показатели точности</summary>
       <div class="table-scroll"><table><thead><tr><th>Метод</th><th>RMSE</th><th>Смещение</th><th>В пределах ±10</th></tr></thead><tbody>${metrics}</tbody></table></div>
-      <p>RMSE сильнее учитывает крупные ошибки. Положительное смещение означает завышенный прогноз. Последний столбец показывает долю прогнозов с ошибкой до десяти баллов включительно.</p>
     </details>`;
 }
 function outcomeTable(list) {
@@ -256,11 +249,13 @@ function outcomeTable(list) {
 }
 function renderGroup(data) {
   const f=data.forecast;
-  const total=`Анкет с дневной формой — ${data.total}. Без подходящих вариантов — ${data.no_matches}, без прогноза по ним — ${data.missing_threshold}, с некорректными данными — ${data.invalid}. Эти группы исключены из расчёта.`;
+  const total=`Анкет с дневной формой ${data.total}. Без подходящих вариантов ${data.no_matches}.`;
   if (!f) {
     $('cohort').innerHTML = `<div class="page-status">Не хватает анкет для расчёта. ${total}</div>`;
     return;
   }
+  const srt=data.student_rt;
+  const rtNote=srt && srt.used ? ` РТ-1 и РТ-2 учтены у ${srt.used} участников${srt.synthetic?'':''}.` : '';
   const top=Math.max(...f.score_counts,1);
   const hist=f.score_counts.map((n,i)=>`<div class="language-row"><span>${i*50}–${i===7?400:'&lt;'+(i+1)*50}</span><b>${n}</b>
     <div class="track"><div style="width:${n*100/top}%"></div></div></div>`).join('');
@@ -272,10 +267,9 @@ function renderGroup(data) {
       </section>
       <section class="stats-block"><h3>Сумма баллов участников</h3>${hist}</section>
     </div>
-    <p class="explanation">${total} Изменение баллов сохраняет исходный список рекомендаций.</p>
+    <p class="explanation">${total}${rtNote}</p>
     <section class="stats-block"><h3>По вузам</h3>${outcomeTable(f.by_university)}
-      <p class="muted">Один человек может учитываться в нескольких вузах. Складывать строки нельзя.</p>
-      <details><summary>Показать по специальностям (${f.by_specialty.length})</summary>${outcomeTable(f.by_specialty)}</details>
+      <details><summary>Показать по специальностям</summary>${outcomeTable(f.by_specialty)}</details>
     </section>`;
 }
 function query() {
@@ -318,7 +312,7 @@ async function loadForecast(initial=false) {
     const [pred,test] = await Promise.all(['pass-score?'+all,'backtest?'+params].map(path=>API.request('/api/prediction/'+path,null,signal)));
     if (signal.aborted) return;
     predictions=pred.predictions;
-    $('footerCount').textContent = `Прогнозов — ${predictions.length} · Вузов — ${unique(predictions).length}`;
+    $('footerCount').textContent = `Прогнозов - ${predictions.length} · Вузов - ${unique(predictions).length}`;
     const missing=initial && fromLink && !predictions.some(s=>s.id===fromLink);
     programOptions();
     backtest(test);

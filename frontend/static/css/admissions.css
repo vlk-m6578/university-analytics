@@ -36,7 +36,7 @@
 .heat .tie-score { color: var(--accent); font-weight: 600; }
 .heat td[title] { cursor: help; }
 .heat td:last-child { color: var(--ink-muted); }
-#view details:not(.stats-block) { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 16px; }
+#view details:not(.stats-block) { padding-top: 14px; margin-top: 16px; }
 #view details p, .sources { margin-top: 12px; }
 #view summary { font-weight: 600; color: var(--accent-2); }
 .sources li { display: flex; align-items: baseline; gap: 14px; margin-top: 10px; font-size: 14px; }

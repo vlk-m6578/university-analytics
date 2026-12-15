@@ -25,7 +25,7 @@ function invalidateResults() {
 function updateProfile() {
   const valid = [fields.avg_score, fields.avg_grade].every(field => field.validity.valid);
   byId('scorePreview').textContent = valid
-    ? fmt(fields.avg_score.valueAsNumber + fields.avg_grade.valueAsNumber * 10) : '—';
+    ? fmt(fields.avg_score.valueAsNumber + fields.avg_grade.valueAsNumber * 10) : '-';
   for (const range of profile.querySelectorAll('input[type="range"]')) {
     range.nextElementSibling.textContent = range.value;
   }
@@ -84,7 +84,7 @@ function withHistory(rec, total) {
   let history = '';
   let difference = '';
   if (Number.isFinite(rec.latest_budget)) {
-    history = `Проходной на бюджет в ${rec.latest_year} году — ${fmt(rec.latest_budget, 0)}.`;
+    history = `Проходной на бюджет в ${rec.latest_year} году - ${fmt(rec.latest_budget, 0)}.`;
     if (rec.pass_score_budget > 0 && rec.latest_budget !== rec.pass_score_budget) {
       difference = 'Проходной отличается от справочного порога, по которому выполнен подбор.';
       if (total < rec.latest_budget) difference += ' Ваш балл ниже опубликованного.';

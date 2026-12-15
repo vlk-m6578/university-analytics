@@ -29,3 +29,26 @@ func TestSurveyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestScoreWithRT(t *testing.T) {
+	a := map[string]string{
+		"avg_score": "200", "avg_grade": "8", "direction": "Frontend",
+		"study_format": "Очный (дневной)", "city": "Минск",
+		RT1Field: "160", RT2Field: "180",
+	}
+	r, err := ParseSurvey(a)
+	if err != nil || !r.HasRT() {
+		t.Fatalf("RT not parsed: %+v %v", r, err)
+	}
+	if got := r.ScoreWithRT(0.5); math.Abs(got-(0.5*200+0.5*170+80)) > 1e-8 {
+		t.Errorf("weighted score %v", got)
+	}
+	if got := r.ScoreWithRT(0); got != r.TotalScore() {
+		t.Errorf("zero weight changed score: %v", got)
+	}
+	a[RT2Field] = "abc"
+	r, err = ParseSurvey(a)
+	if err != nil || r.HasRT() || r.ScoreWithRT(0.5) != r.TotalScore() {
+		t.Errorf("invalid RT must fall back to the declared score: %+v %v", r, err)
+	}
+}

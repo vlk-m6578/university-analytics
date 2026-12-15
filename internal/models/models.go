@@ -72,6 +72,8 @@ type RecommendRequest struct {
     Gender             string            `json:"gender"`
     AvgScore           float64           `json:"avg_score"`
     AvgGrade           float64           `json:"avg_grade"`
+    RT1                *float64          `json:"-"`
+    RT2                *float64          `json:"-"`
     City               string            `json:"city"`
     Direction          string            `json:"direction"`
     StudyFormat        string            `json:"study_format"`

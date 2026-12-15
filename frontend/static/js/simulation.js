@@ -1,6 +1,6 @@
 const { escape: esc, number: fmt, pValue: fmtP } = UI;
 const byId = id => document.getElementById(id);
-const percent = value => Number.isFinite(value) ? fmt(value * 100) + '%' : '—';
+const percent = value => Number.isFinite(value) ? fmt(value * 100) + '%' : '-';
 const interval = (lo, hi) => `[${fmt(lo, 2)} – ${fmt(hi, 2)}]`;
 const metric = (label, value) => `<div class="metric"><span>${label}</span><b>${value}</b></div>`;
 const noSample = 'Нужно не менее двух анкет с баллами в каждой из групп 8–10 и 1–3.';
@@ -47,7 +47,7 @@ function renderPValueHistogram(values) {
   for (const p of values) bins[Math.min(19, Math.floor(p * 20))]++;
   const max = Math.max(...bins, 1);
   const label = i => `${fmt(i / 20, 2)} – ${fmt((i + 1) / 20, 2)}`;
-  byId('histCaption').textContent = `Число пересчётов по интервалам шириной 0,05. В первом интервале (p < 0,05) — ${bins[0]} из ${values.length}.`;
+  byId('histCaption').textContent = `Число пересчётов по интервалам шириной 0,05. В первом интервале (p < 0,05) - ${bins[0]} из ${values.length}.`;
   byId('pValueHistogram').innerHTML = `
     <div class="histogram" aria-hidden="true">
       ${bins.map((n, i) => `<div title="${label(i)} · ${n}">${n || ''}<span style="height:${85 * n / max}%"></span></div>`).join('')}
@@ -91,21 +91,21 @@ function renderThreshold(t) {
   const outside = t.threshold < 0 || t.threshold > 300;
   const wide = t.valid_iterations > 0 && (t.ci_low < 0 || t.ci_high > 300);
   return metric('Оценка, баллы ЦТ и ЦЭ', fmt(t.threshold)) +
-    metric('95%-й интервал', t.valid_iterations ? interval(t.ci_low, t.ci_high) : '—') +
+    metric('95%-й интервал', t.valid_iterations ? interval(t.ci_low, t.ci_high) : '-') +
     metric('Свободный член и наклон', fmt(t.intercept, 4) + ' / ' + fmt(t.slope, 5)) +
     metric('Анкет в модели', t.n) + metric('Успешных повторов', t.valid_iterations + ' из ' + t.iterations) +
-    (outside ? outcome('Граница за пределами шкалы 0–300. Модель не даёт применимого порога.')
-      : wide ? outcome('Интервал выходит за шкалу 0–300. Оценка границы неточна.') : '');
+    (outside ? outcome('Граница за пределами шкалы 0-300. Модель не даёт применимого порога.')
+      : wide ? outcome('Интервал выходит за шкалу 0-300. Оценка границы неточна.') : '');
 }
 
 function renderSubsampling(s) {
   if (!s) return noMethod;
   const rows = (s.sizes || []).map(r => `<tr>
     <td>${r.size}</td><td>${r.runs}</td><td>${r.skipped}</td>
-    <td>${r.runs ? fmtP(r.p_min) : '—'}</td>
-    <td>${r.runs ? fmt(r.p_mean, 4) + ' ± ' + fmt(r.p_std_dev, 4) : '—'}</td>
-    <td>${r.runs ? fmtP(r.p_max) : '—'}</td>
-    <td>${r.runs ? percent(r.significant_share) : '—'}</td>
+    <td>${r.runs ? fmtP(r.p_min) : '-'}</td>
+    <td>${r.runs ? fmt(r.p_mean, 4) + ' ± ' + fmt(r.p_std_dev, 4) : '-'}</td>
+    <td>${r.runs ? fmtP(r.p_max) : '-'}</td>
+    <td>${r.runs ? percent(r.significant_share) : '-'}</td>
   </tr>`).join('');
   return metric('Всего анкет', s.total) +
     (s.too_large?.length ? metric('Размеры больше выборки', esc(s.too_large.join(', '))) : '') +
@@ -131,10 +131,10 @@ function renderMethods(data) {
     return `<tr>
       <th scope="row">${esc(r.method)}</th>
       <td>${fmtP(r.min_p)}</td>
-      <td>${overall ? '—' : r.significant_count + ' из ' + r.total}</td>
-      <td>${pair ? fmtP(r.key_pair_p) : '—'}</td>
-      <td>${!pair ? '—' : r.key_pair_found ? 'Да' : 'Нет'}</td>
-      <td class="wrap">${esc(r.note || '—')}</td>
+      <td>${overall ? '-' : r.significant_count + ' из ' + r.total}</td>
+      <td>${pair ? fmtP(r.key_pair_p) : '-'}</td>
+      <td>${!pair ? '-' : r.key_pair_found ? 'Да' : 'Нет'}</td>
+      <td class="wrap">${esc(r.note || '-')}</td>
     </tr>`;
   }).join('');
   return `<div class="sim-table-wrap" tabindex="0" role="region" aria-label="Сравнение методов"><table class="sim-table"><thead><tr>

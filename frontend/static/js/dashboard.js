@@ -41,7 +41,7 @@ function renderSummary(summary, factors) {
   byId('meanAge').textContent = fmt(summary.mean_age);
   byId('avgScore').textContent = fmt(summary.mean_score);
   byId('topPriority').textContent = factors.filter(f => f.average === factors[0].average)
-    .map(f => f.factor_name).join(', ') || '—';
+    .map(f => f.factor_name).join(', ') || '-';
   const date = byId('lastUpdateDate');
   const timestamp = Date.parse(summary.updated_at);
   date.hidden = !Number.isFinite(timestamp);

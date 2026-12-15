@@ -29,7 +29,7 @@
         </div>
         <div class="update-badge" id="lastUpdateDate" hidden></div>
       </header>
-      <div class="demo-note" id="demoNote" hidden></div>
+      <!-- <div class="demo-note" id="demoNote" hidden></div> -->
       <noscript>Для работы с данными включите JavaScript в браузере.</noscript>
       <div id="dashboardStatus" class="page-status" role="status">Загружаем статистику…</div>
       <button id="retryStats" class="btn" hidden>Обновить</button>
@@ -60,12 +60,12 @@
         <p class="explanation">При p &lt; 0,05 результат отмечен как статистически значимый. Связь между ответами и баллами сама по себе не доказывает причинность.</p>
         <section class="stats-block">
           <h3>Сравнение групп</h3>
-          <p class="explanation">ANOVA сравнивает средние баллы ЦТ и ЦЭ у участников, которые оценили важность фактора на 1–3, 4–7 и 8–10. Критерий Краскела — Уоллиса сравнивает ранги баллов по ИТ-направлениям.</p>
+          <p class="explanation">ANOVA сравнивает средние баллы ЦТ и ЦЭ у участников, которые оценили важность фактора на 1–3, 4–7 и 8–10. Критерий Краскела - Уоллиса сравнивает ранги баллов по ИТ-направлениям.</p>
           <div class="table-scroll" tabindex="0" role="region" aria-label="Сравнение групп" id="anovaTable"></div>
         </section>
         <section class="stats-block">
           <h3>Корреляция Спирмена</h3>
-          <p class="explanation">Коэффициент ρ показывает связь между суммой баллов ЦТ и ЦЭ и важностью бюджетного места. Значения ближе к +1 означают прямую связь, ближе к −1 — обратную.</p>
+          <p class="explanation">Коэффициент ρ показывает связь между суммой баллов ЦТ и ЦЭ и важностью бюджетного места. Значения ближе к +1 означают прямую связь, ближе к −1 - обратную.</p>
           <div id="correlationList"></div>
         </section>
         <section class="stats-block">

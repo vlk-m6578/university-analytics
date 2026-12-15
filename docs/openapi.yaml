@@ -378,6 +378,12 @@ paths:
                       delta: {type: integer}
                       scope: {type: string}
                   forecast: {$ref: '#/components/schemas/Forecast'}
+                  student_rt:
+                    type: object
+                    description: Сколько участников прогноза имеют РТ-1 и РТ-2 и учтены с весом rt_weight
+                    properties:
+                      used: {type: integer}
+                      synthetic: {type: boolean, description: В демо-режиме РТ студентов синтетические}
         '400': {$ref: '#/components/responses/BadInput'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/prediction/enrollment:

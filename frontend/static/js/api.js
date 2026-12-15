@@ -54,6 +54,6 @@ window.UI = {
   })[c]),
   number: (value, digits = 1) => Number.isFinite(value)
     ? value.toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    : '—',
+    : '-',
   pValue: value => Number.isFinite(value) && value < 0.001 ? '&lt; 0,001' : UI.number(value, 4)
 };
